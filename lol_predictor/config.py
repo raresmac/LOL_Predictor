@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, Tuple
+from typing import Literal
 
 FeatureMode = Literal["composition", "role_aware"]
 
@@ -58,7 +58,7 @@ class TrainingConfig:
     fit_intercept: bool = True
     feature_mode: FeatureMode = "role_aware"
     embedding_dim: int = 32
-    hidden_units: Tuple[int, int] = (128, 64)
+    hidden_units: tuple[int, int] = (128, 64)
     dropout_rate: float = 0.2
     learning_rate: float = 0.001
     batch_size: int = 128

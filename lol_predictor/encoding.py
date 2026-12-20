@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import html
 import json
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 from scipy import sparse
 
 from lol_predictor.config import FeatureMode
-from lol_predictor.domain import MatchDataset, Role, TEAM_SIZE
+from lol_predictor.domain import TEAM_SIZE, MatchDataset, Role
 
 
 class UnknownChampionError(KeyError):
@@ -28,7 +28,7 @@ class ChampionEncoder:
     separate slots externally (e.g., index == num_champions).
     """
 
-    DEFAULT_ALIASES: Dict[str, str] = {
+    DEFAULT_ALIASES: dict[str, str] = {
         "Nunu": "Nunu & Willump",
         "Wukong (MonkeyKing)": "Wukong",
     }
@@ -36,26 +36,32 @@ class ChampionEncoder:
     def __init__(
         self,
         champion_names: Sequence[str],
-        aliases: Optional[Mapping[str, str]] = None,
+        aliases: Mapping[str, str] | None = None,
     ) -> None:
-        cleaned = sorted({self.normalize_name(name) for name in champion_names if name and name.strip()})
+        cleaned = sorted(
+            {self.normalize_name(name) for name in champion_names if name and name.strip()}
+        )
         if not cleaned:
             raise ValueError("Champion vocabulary cannot be empty.")
-        self._champions: Tuple[str, ...] = tuple(cleaned)
-        self._aliases: Dict[str, str] = {**self.DEFAULT_ALIASES, **(aliases or {})}
-        self._champ_to_id: Dict[str, int] = {name: idx for idx, name in enumerate(self._champions)}
+        self._champions: tuple[str, ...] = tuple(cleaned)
+        self._aliases: dict[str, str] = {**self.DEFAULT_ALIASES, **(aliases or {})}
+        self._champ_to_id: dict[str, int] = {name: idx for idx, name in enumerate(self._champions)}
         # Case-insensitive fallback lookup for minor API casing differences
-        self._lower_to_id: Dict[str, int] = {name.lower(): idx for idx, name in enumerate(self._champions)}
+        self._lower_to_id: dict[str, int] = {
+            name.lower(): idx for idx, name in enumerate(self._champions)
+        }
 
     @classmethod
     def from_ordered_names(
         cls,
         champion_names: Sequence[str],
-        aliases: Optional[Mapping[str, str]] = None,
+        aliases: Mapping[str, str] | None = None,
     ) -> ChampionEncoder:
-        """Creates an encoder preserving the exact provided order (e.g., when loading a saved artifact)."""
+        """Creates an encoder preserving exact order (e.g., when loading a saved artifact)."""
         instance = cls.__new__(cls)
-        ordered = tuple(cls.normalize_name(name) for name in champion_names if name and name.strip())
+        ordered = tuple(
+            cls.normalize_name(name) for name in champion_names if name and name.strip()
+        )
         if not ordered:
             raise ValueError("Champion vocabulary cannot be empty.")
         if len(set(ordered)) != len(ordered):
@@ -72,7 +78,7 @@ class ChampionEncoder:
         return " ".join(html.unescape(name).strip().split())
 
     @property
-    def champions(self) -> Tuple[str, ...]:
+    def champions(self) -> tuple[str, ...]:
         return self._champions
 
     @property
@@ -83,7 +89,7 @@ class ChampionEncoder:
         normalized = self.normalize_name(name)
         return self._aliases.get(normalized, normalized)
 
-    def encode_or_none(self, name: str) -> Optional[int]:
+    def encode_or_none(self, name: str) -> int | None:
         """Returns zero-indexed ID for a champion name, or None if unknown."""
         resolved = self._resolve_name(name)
         if resolved in self._champ_to_id:
@@ -100,16 +106,18 @@ class ChampionEncoder:
     def decode(self, champion_id: int) -> str:
         """Maps a zero-indexed champion ID back to its canonical name."""
         if not 0 <= champion_id < len(self._champions):
-            raise IndexError(f"Champion ID {champion_id} out of bounds [0, {len(self._champions) - 1}].")
+            raise IndexError(
+                f"Champion ID {champion_id} out of bounds [0, {len(self._champions) - 1}]."
+            )
         return self._champions[champion_id]
 
-    def encode_team(self, picks: Sequence[str], expected_size: int = TEAM_SIZE) -> Tuple[int, ...]:
+    def encode_team(self, picks: Sequence[str], expected_size: int = TEAM_SIZE) -> tuple[int, ...]:
         """Encodes a team's draft picks strictly, ensuring exact team size."""
         if len(picks) != expected_size:
             raise ValueError(f"Expected {expected_size} picks, got {len(picks)}.")
         return tuple(self.encode(name) for name in picks)
 
-    def to_dict(self) -> Dict[str, object]:
+    def to_dict(self) -> dict[str, object]:
         return {"champions": list(self._champions), "aliases": dict(self._aliases)}
 
     @classmethod
@@ -185,10 +193,12 @@ class FeatureExtractor:
 
         all_rows = np.concatenate([rows, rows])
         all_cols = np.concatenate([t1_cols, t2_cols])
-        all_vals = np.concatenate([
-            np.ones(n_samples * TEAM_SIZE, dtype=np.float32),
-            -np.ones(n_samples * TEAM_SIZE, dtype=np.float32),
-        ])
+        all_vals = np.concatenate(
+            [
+                np.ones(n_samples * TEAM_SIZE, dtype=np.float32),
+                -np.ones(n_samples * TEAM_SIZE, dtype=np.float32),
+            ]
+        )
 
         return sparse.csr_matrix(
             (all_vals, (all_rows, all_cols)),
@@ -199,40 +209,197 @@ class FeatureExtractor:
     def feature_name(self, feature_index: int, champion_names: Sequence[str] = ()) -> str:
         """Returns a human-readable label for a feature column index."""
         if not 0 <= feature_index < self.num_features:
-            raise IndexError(f"Feature index {feature_index} out of bounds [0, {self.num_features - 1}].")
+            raise IndexError(
+                f"Feature index {feature_index} out of bounds [0, {self.num_features - 1}]."
+            )
         if self.mode == "role_aware":
             role_idx, champ_id = divmod(feature_index, self.num_champions)
-            champ_label = champion_names[champ_id] if champ_id < len(champion_names) else f"Champ#{champ_id}"
+            champ_label = (
+                champion_names[champ_id] if champ_id < len(champion_names) else f"Champ#{champ_id}"
+            )
             return f"{Role(role_idx).label}: {champ_label}"
-        return champion_names[feature_index] if feature_index < len(champion_names) else f"Champ#{feature_index}"
+        return (
+            champion_names[feature_index]
+            if feature_index < len(champion_names)
+            else f"Champ#{feature_index}"
+        )
 
-    def feature_names(self, champion_names: Sequence[str] = ()) -> List[str]:
+    def feature_names(self, champion_names: Sequence[str] = ()) -> list[str]:
         return [self.feature_name(i, champion_names) for i in range(self.num_features)]
 
     @staticmethod
-    def build_fallback_champion_list() -> Tuple[str, ...]:
-        """Static offline reference list of champions (sorted). Used only when explicitly requested."""
+    def build_fallback_champion_list() -> tuple[str, ...]:
+        """Static offline fallback list of champions (sorted). Used only when requested."""
         champs: Iterable[str] = (
-            "Aatrox", "Ahri", "Akali", "Akshan", "Alistar", "Ambessa", "Amumu", "Anivia", "Annie",
-            "Aphelios", "Ashe", "Aurelion Sol", "Aurora", "Azir", "Bard", "Bel'Veth", "Blitzcrank",
-            "Brand", "Braum", "Briar", "Caitlyn", "Camille", "Cassiopeia", "Cho'Gath", "Corki",
-            "Darius", "Diana", "Dr. Mundo", "Draven", "Ekko", "Elise", "Evelynn", "Ezreal",
-            "Fiddlesticks", "Fiora", "Fizz", "Galio", "Gangplank", "Garen", "Gnar", "Gragas",
-            "Graves", "Gwen", "Hecarim", "Heimerdinger", "Hwei", "Illaoi", "Irelia", "Ivern",
-            "Janna", "Jarvan IV", "Jax", "Jayce", "Jhin", "Jinx", "K'Sante", "Kai'Sa", "Kalista",
-            "Karma", "Karthus", "Kassadin", "Katarina", "Kayle", "Kayn", "Kennen", "Kha'Zix",
-            "Kindred", "Kled", "Kog'Maw", "LeBlanc", "Lee Sin", "Leona", "Lillia", "Lissandra",
-            "Lucian", "Lulu", "Lux", "Malphite", "Malzahar", "Maokai", "Master Yi", "Mel",
-            "Milio", "Miss Fortune", "Mordekaiser", "Morgana", "Naafiri", "Nami", "Nasus",
-            "Nautilus", "Neeko", "Nidalee", "Nilah", "Nocturne", "Nunu & Willump", "Olaf",
-            "Orianna", "Ornn", "Pantheon", "Poppy", "Pyke", "Qiyana", "Quinn", "Rakan", "Rammus",
-            "Rek'Sai", "Rell", "Renata Glasc", "Renekton", "Rengar", "Riven", "Rumble", "Ryze",
-            "Samira", "Sejuani", "Senna", "Seraphine", "Sett", "Shaco", "Shen", "Shyvana",
-            "Singed", "Sion", "Sivir", "Skarner", "Smolder", "Sona", "Soraka", "Swain", "Sylas",
-            "Syndra", "Tahm Kench", "Taliyah", "Talon", "Taric", "Teemo", "Thresh", "Tristana",
-            "Trundle", "Tryndamere", "Twisted Fate", "Twitch", "Udyr", "Urgot", "Varus", "Vayne",
-            "Veigar", "Vel'Koz", "Vex", "Vi", "Viego", "Viktor", "Vladimir", "Volibear",
-            "Warwick", "Wukong", "Xayah", "Xerath", "Xin Zhao", "Yasuo", "Yone", "Yorick",
-            "Yuumi", "Zac", "Zed", "Zeri", "Ziggs", "Zilean", "Zoe", "Zyra",
+            "Aatrox",
+            "Ahri",
+            "Akali",
+            "Akshan",
+            "Alistar",
+            "Ambessa",
+            "Amumu",
+            "Anivia",
+            "Annie",
+            "Aphelios",
+            "Ashe",
+            "Aurelion Sol",
+            "Aurora",
+            "Azir",
+            "Bard",
+            "Bel'Veth",
+            "Blitzcrank",
+            "Brand",
+            "Braum",
+            "Briar",
+            "Caitlyn",
+            "Camille",
+            "Cassiopeia",
+            "Cho'Gath",
+            "Corki",
+            "Darius",
+            "Diana",
+            "Dr. Mundo",
+            "Draven",
+            "Ekko",
+            "Elise",
+            "Evelynn",
+            "Ezreal",
+            "Fiddlesticks",
+            "Fiora",
+            "Fizz",
+            "Galio",
+            "Gangplank",
+            "Garen",
+            "Gnar",
+            "Gragas",
+            "Graves",
+            "Gwen",
+            "Hecarim",
+            "Heimerdinger",
+            "Hwei",
+            "Illaoi",
+            "Irelia",
+            "Ivern",
+            "Janna",
+            "Jarvan IV",
+            "Jax",
+            "Jayce",
+            "Jhin",
+            "Jinx",
+            "K'Sante",
+            "Kai'Sa",
+            "Kalista",
+            "Karma",
+            "Karthus",
+            "Kassadin",
+            "Katarina",
+            "Kayle",
+            "Kayn",
+            "Kennen",
+            "Kha'Zix",
+            "Kindred",
+            "Kled",
+            "Kog'Maw",
+            "LeBlanc",
+            "Lee Sin",
+            "Leona",
+            "Lillia",
+            "Lissandra",
+            "Lucian",
+            "Lulu",
+            "Lux",
+            "Malphite",
+            "Malzahar",
+            "Maokai",
+            "Master Yi",
+            "Mel",
+            "Milio",
+            "Miss Fortune",
+            "Mordekaiser",
+            "Morgana",
+            "Naafiri",
+            "Nami",
+            "Nasus",
+            "Nautilus",
+            "Neeko",
+            "Nidalee",
+            "Nilah",
+            "Nocturne",
+            "Nunu & Willump",
+            "Olaf",
+            "Orianna",
+            "Ornn",
+            "Pantheon",
+            "Poppy",
+            "Pyke",
+            "Qiyana",
+            "Quinn",
+            "Rakan",
+            "Rammus",
+            "Rek'Sai",
+            "Rell",
+            "Renata Glasc",
+            "Renekton",
+            "Rengar",
+            "Riven",
+            "Rumble",
+            "Ryze",
+            "Samira",
+            "Sejuani",
+            "Senna",
+            "Seraphine",
+            "Sett",
+            "Shaco",
+            "Shen",
+            "Shyvana",
+            "Singed",
+            "Sion",
+            "Sivir",
+            "Skarner",
+            "Smolder",
+            "Sona",
+            "Soraka",
+            "Swain",
+            "Sylas",
+            "Syndra",
+            "Tahm Kench",
+            "Taliyah",
+            "Talon",
+            "Taric",
+            "Teemo",
+            "Thresh",
+            "Tristana",
+            "Trundle",
+            "Tryndamere",
+            "Twisted Fate",
+            "Twitch",
+            "Udyr",
+            "Urgot",
+            "Varus",
+            "Vayne",
+            "Veigar",
+            "Vel'Koz",
+            "Vex",
+            "Vi",
+            "Viego",
+            "Viktor",
+            "Vladimir",
+            "Volibear",
+            "Warwick",
+            "Wukong",
+            "Xayah",
+            "Xerath",
+            "Xin Zhao",
+            "Yasuo",
+            "Yone",
+            "Yorick",
+            "Yuumi",
+            "Zac",
+            "Zed",
+            "Zeri",
+            "Ziggs",
+            "Zilean",
+            "Zoe",
+            "Zyra",
         )
         return tuple(sorted(champs))

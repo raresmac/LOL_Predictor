@@ -12,8 +12,21 @@ env/
 
 # Data & Output Files
 data/
+models/
+*.pkl
+*.joblib
 *.txt
 !requirements.txt
+
+# Packaging & Build Artifacts
+*.egg-info/
+build/
+dist/
+
+# Testing & Linting Caches
+.pytest_cache/
+.ruff_cache/
+.coverage
 
 # IDE & OS Files
 .vscode/

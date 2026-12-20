@@ -25,7 +25,9 @@ class TestChampionEncoder(unittest.TestCase):
 
     def test_alias_resolution(self) -> None:
         self.assertEqual(self.encoder.encode("Nunu"), self.encoder.encode("Nunu & Willump"))
-        self.assertEqual(self.encoder.encode("nunu &amp; willump"), self.encoder.encode("Nunu & Willump"))
+        self.assertEqual(
+            self.encoder.encode("nunu &amp; willump"), self.encoder.encode("Nunu & Willump")
+        )
 
     def test_unknown_champion_does_not_collide_with_zero(self) -> None:
         self.assertIsNone(self.encoder.encode_or_none("NonExistentChamp"))

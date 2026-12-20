@@ -1,6 +1,38 @@
 # League of Legends Match Predictor
 
+[![CI](https://github.com/raresmac/LOL_Predictor/actions/workflows/ci.yml/badge.svg)](https://github.com/raresmac/LOL_Predictor/actions/workflows/ci.yml)
+
 An object-oriented machine learning pipeline for predicting League of Legends competitive match outcomes from 5v5 champion drafts and strictly pre-match team/player strength signals, built on **Oracle's Elixir (2014–2026)** with **Glicko uncertainty ratings**, **league-tier priors**, **champion rework-era versioning**, **time-decayed counters/synergy**, **Factorization Machines**, and **leak-free chronological evaluation**.
+
+---
+
+## Installation
+
+Requires **Python 3.10+**.
+
+### Core dependencies only
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e .
+```
+
+*(Or install runtime dependencies directly with `pip install -r requirements.txt`.)*
+
+### Full setup (all optional model backends + dev tools)
+
+```powershell
+pip install -e ".[all,dev]"
+```
+
+Optional extras can also be installed individually: `.[sklearn]`, `.[xgboost]`, `.[tensorflow]`, `.[dev]`.
+
+### Obtaining Oracle's Elixir Data
+
+1. Download the annual competitive match CSV files (2014–2026) from [Oracle's Elixir](https://oracleselixir.com/tools/downloads).
+2. Place the downloaded `.csv` files directly inside `data/` (already gitignored).
+3. `OraclesElixirLoader` streams all CSVs in `data/` automatically—no manual merging or conversion is required.
 
 ---
 
@@ -105,8 +137,38 @@ Ensemble weights (optimized strictly on `val`): `Factorization Machine + Pre-Mat
 
 ---
 
+## Visualizations
+
+Generated directly from the held-out chronological test split (`n=16,484`) and saved model (`models/best.pkl`):
+
+### Reliability / Calibration Curve
+![Reliability / Calibration Curve](docs/calibration_curve.png)
+
+### Test-Set Log-Loss Comparison
+![Model Log-Loss Comparison](docs/model_logloss_comparison.png)
+
+### Pre-Match Feature Importance
+![Pre-Match Feature Importance](docs/feature_importance.png)
+
+---
+
 ## Running Tests
+
+With dev extras installed (`pip install -e ".[dev]"`), matching `pyproject.toml`:
+
+```powershell
+pytest
+ruff check .
+```
+
+Zero-dependency fallback (stdlib `unittest`):
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).

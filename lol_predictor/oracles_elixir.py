@@ -5,15 +5,14 @@ from __future__ import annotations
 import csv
 import logging
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
 from lol_predictor.domain import (
+    TEAM_SIZE,
     DataQualityReport,
     DataValidationError,
     MatchDataset,
-    TEAM_SIZE,
 )
 from lol_predictor.elo import PreMatchEloTracker
 from lol_predictor.encoding import ChampionEncoder
@@ -21,7 +20,7 @@ from lol_predictor.reworks import ChampionReworkTracker
 
 logger = logging.getLogger(__name__)
 
-_ROLE_MAP: Dict[str, int] = {
+_ROLE_MAP: dict[str, int] = {
     "top": 0,
     "jng": 1,
     "mid": 2,
@@ -43,17 +42,17 @@ class OraclesElixirLoader:
         use_rework_eras: bool = True,
         drop_duplicates: bool = True,
         drop_mirror_picks: bool = True,
-        rework_tracker: Optional[ChampionReworkTracker] = None,
+        rework_tracker: ChampionReworkTracker | None = None,
     ) -> None:
         self.use_rework_eras = use_rework_eras
         self.drop_duplicates = drop_duplicates
         self.drop_mirror_picks = drop_mirror_picks
         self.rework_tracker = rework_tracker or ChampionReworkTracker()
-        self.last_tracker_: Optional[PreMatchEloTracker] = None
-        self.last_encoder_: Optional[ChampionEncoder] = None
+        self.last_tracker_: PreMatchEloTracker | None = None
+        self.last_encoder_: ChampionEncoder | None = None
 
     @staticmethod
-    def discover_csv_files(path: str | Path) -> List[Path]:
+    def discover_csv_files(path: str | Path) -> list[Path]:
         target = Path(path)
         if target.is_file():
             return [target]
@@ -65,7 +64,7 @@ class OraclesElixirLoader:
         raise FileNotFoundError(f"Oracle's Elixir path not found: {target}")
 
     @staticmethod
-    def _parse_optional_float(raw: Optional[str]) -> Optional[float]:
+    def _parse_optional_float(raw: str | None) -> float | None:
         if raw is None:
             return None
         text = raw.strip()
@@ -79,16 +78,16 @@ class OraclesElixirLoader:
     def load(
         self,
         path: str | Path,
-        min_year: Optional[int] = None,
-        max_year: Optional[int] = None,
-    ) -> Tuple[MatchDataset, DataQualityReport]:
+        min_year: int | None = None,
+        max_year: int | None = None,
+    ) -> tuple[MatchDataset, DataQualityReport]:
         files = self.discover_csv_files(path)
         if not files:
             raise FileNotFoundError(f"No CSV files found under '{path}'.")
 
-        games: Dict[str, Dict[str, object]] = {}
-        game_source_file: Dict[str, str] = {}
-        skipped_duplicate_game_keys: set[Tuple[str, str]] = set()
+        games: dict[str, dict[str, object]] = {}
+        game_source_file: dict[str, str] = {}
+        skipped_duplicate_game_keys: set[tuple[str, str]] = set()
         dropped_incomplete = 0
         dropped_invalid_label = 0
         dropped_mirror = 0
@@ -188,7 +187,9 @@ class OraclesElixirLoader:
 
                     role_idx = _ROLE_MAP[pos]
                     entry[side][role_idx] = champ  # type: ignore[index]
-                    player_key = (row.get("playerid") or "").strip() or (row.get("playername") or "").strip()
+                    player_key = (row.get("playerid") or "").strip() or (
+                        row.get("playername") or ""
+                    ).strip()
                     if player_key:
                         entry[f"{side}_players"][role_idx] = player_key  # type: ignore[index]
                     team_name = (row.get("teamname") or "").strip()
@@ -204,13 +205,13 @@ class OraclesElixirLoader:
         if not games:
             raise DataValidationError(f"No valid game rows parsed from '{path}'.")
 
-        raw_records: List[tuple] = []
+        raw_records: list[tuple] = []
         champ_vocab: set[str] = set()
 
         for entry in games.values():
-            blue: List[Optional[str]] = entry["blue"]  # type: ignore[assignment]
-            red: List[Optional[str]] = entry["red"]  # type: ignore[assignment]
-            blue_win: Optional[int] = entry["blue_win"]  # type: ignore[assignment]
+            blue: list[str | None] = entry["blue"]  # type: ignore[assignment]
+            red: list[str | None] = entry["red"]  # type: ignore[assignment]
+            blue_win: int | None = entry["blue_win"]  # type: ignore[assignment]
             date_str = str(entry["date"] or "")
             if any(c is None for c in blue) or any(c is None for c in red) or not date_str:
                 dropped_incomplete += 1
@@ -230,7 +231,9 @@ class OraclesElixirLoader:
 
             b_dpm = entry["blue_dpm"]
             r_dpm = entry["red_dpm"]
-            dpm_diff = (float(b_dpm) - float(r_dpm)) if (b_dpm is not None and r_dpm is not None) else None  # type: ignore[arg-type]
+            dpm_diff = (
+                (float(b_dpm) - float(r_dpm)) if (b_dpm is not None and r_dpm is not None) else None
+            )  # type: ignore[arg-type]
 
             raw_records.append(
                 (
@@ -262,23 +265,37 @@ class OraclesElixirLoader:
         t2_ids = np.empty((n, TEAM_SIZE), dtype=np.int32)
         y = np.empty(n, dtype=np.float32)
         timestamps = np.empty(n, dtype=object)
-        patches: List[Optional[str]] = []
-        blue_teams: List[str] = []
-        red_teams: List[str] = []
-        b_players_all: List[Tuple[str, ...]] = []
-        r_players_all: List[Tuple[str, ...]] = []
-        leagues_all: List[Optional[str]] = []
-        gd15_all: List[Optional[float]] = []
-        xpd15_all: List[Optional[float]] = []
-        csd15_all: List[Optional[float]] = []
-        dpm_all: List[Optional[float]] = []
-        ft_all: List[Optional[float]] = []
-        fd_all: List[Optional[float]] = []
+        patches: list[str | None] = []
+        blue_teams: list[str] = []
+        red_teams: list[str] = []
+        b_players_all: list[tuple[str, ...]] = []
+        r_players_all: list[tuple[str, ...]] = []
+        leagues_all: list[str | None] = []
+        gd15_all: list[float | None] = []
+        xpd15_all: list[float | None] = []
+        csd15_all: list[float | None] = []
+        dpm_all: list[float | None] = []
+        ft_all: list[float | None] = []
+        fd_all: list[float | None] = []
 
         for i, rec in enumerate(raw_records):
             (
-                b_picks, r_picks, b_pl, r_pl, b_win, date_str, patch_val,
-                b_team, r_team, league, gd15, xpd15, csd15, dpm_diff, ft, fd,
+                b_picks,
+                r_picks,
+                b_pl,
+                r_pl,
+                b_win,
+                date_str,
+                patch_val,
+                b_team,
+                r_team,
+                league,
+                gd15,
+                xpd15,
+                csd15,
+                dpm_diff,
+                ft,
+                fd,
             ) = rec
             t1_ids[i] = [encoder.encode(c) for c in b_picks]
             t2_ids[i] = [encoder.encode(c) for c in r_picks]
@@ -320,8 +337,11 @@ class OraclesElixirLoader:
 
         notes = (
             f"Loaded {len(files)} Oracle's Elixir CSV file(s).",
-            f"Champion rework eras enabled: {self.use_rework_eras} ({encoder.num_champions} total era tokens).",
-            f"Computed {extra_features.shape[1]} strictly pre-match features (Glicko, league tiers, GD/XPD/CSD@15, DPM, FT/FD, H2H, mastery, counters, duo synergy).",
+            f"Champion rework eras enabled: {self.use_rework_eras} "
+            f"({encoder.num_champions} total era tokens).",
+            f"Computed {extra_features.shape[1]} strictly pre-match features "
+            "(Glicko, league tiers, GD/XPD/CSD@15, DPM, FT/FD, H2H, mastery, counters, "
+            "duo synergy).",
         )
         dataset = MatchDataset(
             team1_ids=t1_ids,
@@ -356,8 +376,8 @@ class OraclesElixirLoader:
         )
         return dataset, report
 
-    def _normalize_picks(self, picks: List[Optional[str]], date_str: str) -> Tuple[str, ...]:
-        cleaned: List[str] = []
+    def _normalize_picks(self, picks: list[str | None], date_str: str) -> tuple[str, ...]:
+        cleaned: list[str] = []
         for raw in picks:
             assert raw is not None
             name = ChampionEncoder.normalize_name(raw)

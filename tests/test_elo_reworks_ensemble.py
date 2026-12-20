@@ -88,7 +88,9 @@ class TestPreMatchEloTracker(unittest.TestCase):
         self.assertEqual(feats[0, 0], 0.0)
         # League prior separates an unseen LCK team from an unseen minor-region team.
         self.assertGreater(
-            tracker.extract_single_match_features("NewLCK", "NewMinor", [0, 1, 2, 3, 4], [5, 6, 7, 8, 9], league="LCK")[0, 0]
+            tracker.extract_single_match_features(
+                "NewLCK", "NewMinor", [0, 1, 2, 3, 4], [5, 6, 7, 8, 9], league="LCK"
+            )[0, 0]
             if False
             else (
                 tracker._get_team_rating("NewLCK", "LCK", None)[0]
@@ -97,9 +99,9 @@ class TestPreMatchEloTracker(unittest.TestCase):
             0.0,
         )
         # Objective rolling stats appear in game 2.
-        self.assertGreater(feats[1, 7], 0.0)   # gd15
-        self.assertGreater(feats[1, 8], 0.0)   # xpd15
-        self.assertGreater(feats[1, 9], 0.0)   # csd15
+        self.assertGreater(feats[1, 7], 0.0)  # gd15
+        self.assertGreater(feats[1, 8], 0.0)  # xpd15
+        self.assertGreater(feats[1, 9], 0.0)  # csd15
         self.assertGreater(feats[1, 10], 0.0)  # dpm
         self.assertGreater(feats[1, 11], 0.0)  # ft
         self.assertGreater(feats[1, 12], 0.0)  # fd

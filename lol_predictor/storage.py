@@ -5,18 +5,19 @@ from __future__ import annotations
 import json
 import logging
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
 
 import numpy as np
 
 from lol_predictor.domain import (
     DATASET_SCHEMA_VERSION,
+    TEAM_SIZE,
     DataQualityReport,
     DataValidationError,
     MatchDataset,
     MatchRecord,
-    TEAM_SIZE,
 )
 
 logger = logging.getLogger(__name__)
@@ -26,7 +27,7 @@ class DatasetRepository(ABC):
     """Abstract persistence interface for MatchDataset objects."""
 
     @abstractmethod
-    def load(self, path: str | Path) -> Tuple[MatchDataset, DataQualityReport]:
+    def load(self, path: str | Path) -> tuple[MatchDataset, DataQualityReport]:
         """Loads a dataset along with a data-quality report."""
 
     @abstractmethod
@@ -56,9 +57,9 @@ class JsonDatasetRepository(DatasetRepository):
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
 
-        records: List[Dict[str, Any]] = []
+        records: list[dict[str, Any]] = []
         for i in range(len(dataset)):
-            rec: Dict[str, Any] = {
+            rec: dict[str, Any] = {
                 "team1_ids": dataset.team1_ids[i].tolist(),
                 "team2_ids": dataset.team2_ids[i].tolist(),
                 "team1_win": int(dataset.y[i]),
@@ -88,7 +89,7 @@ class JsonDatasetRepository(DatasetRepository):
         self,
         records: Sequence[MatchRecord],
         path: str | Path,
-        metadata: Optional[Dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> Path:
         """Persists raw named MatchRecord rows so datasets can always be re-encoded safely."""
         target = Path(path)
@@ -119,7 +120,7 @@ class JsonDatasetRepository(DatasetRepository):
         logger.info("Saved %d raw match records to %s", len(records), target)
         return target
 
-    def load_raw_records(self, path: str | Path) -> List[MatchRecord]:
+    def load_raw_records(self, path: str | Path) -> list[MatchRecord]:
         """Loads raw named MatchRecord rows saved with `save_raw_records`."""
         source = Path(path)
         payload = json.loads(source.read_text(encoding="utf-8"))
@@ -140,7 +141,7 @@ class JsonDatasetRepository(DatasetRepository):
             for item in payload["records"]
         ]
 
-    def load(self, path: str | Path) -> Tuple[MatchDataset, DataQualityReport]:
+    def load(self, path: str | Path) -> tuple[MatchDataset, DataQualityReport]:
         source = Path(path)
         if not source.exists():
             raise FileNotFoundError(f"Dataset file not found: {source}")
@@ -149,7 +150,8 @@ class JsonDatasetRepository(DatasetRepository):
         if isinstance(payload, dict) and payload.get("schema_version") == DATASET_SCHEMA_VERSION:
             if payload.get("record_type") == "raw_matches":
                 raise DataValidationError(
-                    f"'{source}' stores raw named matches; encode it with DatasetPreprocessor first."
+                    f"'{source}' stores raw named matches; "
+                    "encode it with DatasetPreprocessor first."
                 )
             return self._load_v2(payload, source)
 
@@ -159,17 +161,17 @@ class JsonDatasetRepository(DatasetRepository):
         raise DataValidationError(f"Unrecognized dataset format in '{source}'.")
 
     @staticmethod
-    def _load_v2(payload: Dict[str, Any], source: Path) -> Tuple[MatchDataset, DataQualityReport]:
+    def _load_v2(payload: dict[str, Any], source: Path) -> tuple[MatchDataset, DataQualityReport]:
         records = payload.get("records", [])
         num_champions = int(payload["num_champions"])
         champion_names = tuple(payload.get("champion_names") or ())
         has_role_order = bool(payload.get("has_role_order", True))
 
-        t1_list: List[List[int]] = []
-        t2_list: List[List[int]] = []
-        y_list: List[float] = []
-        patches: List[Optional[str]] = []
-        timestamps: List[str] = []
+        t1_list: list[list[int]] = []
+        t2_list: list[list[int]] = []
+        y_list: list[float] = []
+        patches: list[str | None] = []
+        timestamps: list[str] = []
         any_timestamp = False
         any_patch = False
 
@@ -187,8 +189,12 @@ class JsonDatasetRepository(DatasetRepository):
             timestamps.append(ts or "")
 
         dataset = MatchDataset(
-            team1_ids=np.asarray(t1_list, dtype=np.int32) if t1_list else np.empty((0, TEAM_SIZE), dtype=np.int32),
-            team2_ids=np.asarray(t2_list, dtype=np.int32) if t2_list else np.empty((0, TEAM_SIZE), dtype=np.int32),
+            team1_ids=np.asarray(t1_list, dtype=np.int32)
+            if t1_list
+            else np.empty((0, TEAM_SIZE), dtype=np.int32),
+            team2_ids=np.asarray(t2_list, dtype=np.int32)
+            if t2_list
+            else np.empty((0, TEAM_SIZE), dtype=np.int32),
             y=np.asarray(y_list, dtype=np.float32),
             num_champions=num_champions,
             champion_names=champion_names,
@@ -226,7 +232,7 @@ class LegacyTextDatasetLoader:
         self.drop_duplicates = drop_duplicates
         self.drop_mirror_picks = drop_mirror_picks
 
-    def load(self, path: str | Path) -> Tuple[MatchDataset, DataQualityReport]:
+    def load(self, path: str | Path) -> tuple[MatchDataset, DataQualityReport]:
         source = Path(path)
         if not source.exists():
             raise FileNotFoundError(f"Legacy dataset file not found: {source}")
@@ -237,18 +243,18 @@ class LegacyTextDatasetLoader:
 
     def decode_payload(
         self,
-        payload: Sequence[Dict[str, Any]],
+        payload: Sequence[dict[str, Any]],
         source: str = "<memory>",
-    ) -> Tuple[MatchDataset, DataQualityReport]:
+    ) -> tuple[MatchDataset, DataQualityReport]:
         if not payload:
             raise DataValidationError(f"Legacy dataset '{source}' is empty.")
 
         self._validate_not_corrupted(payload, source)
 
-        t1_rows: List[List[int]] = []
-        t2_rows: List[List[int]] = []
-        y_rows: List[float] = []
-        seen: set[Tuple[Tuple[int, ...], int]] = set()
+        t1_rows: list[list[int]] = []
+        t2_rows: list[list[int]] = []
+        y_rows: list[float] = []
+        seen: set[tuple[tuple[int, ...], int]] = set()
 
         dropped_incomplete = 0
         dropped_invalid_label = 0
@@ -315,9 +321,12 @@ class LegacyTextDatasetLoader:
             },
         )
         notes = (
-            "Decoded legacy withRole encoding via `champ_id = val // 10` (fixed prior `% num_champions` bug).",
-            "Converted legacy labels (0=Team1 win, 1=Team2 win) to canonical (1=Team1/Blue win, 0=Team2/Red win).",
-            "Champion names and timestamps are absent in legacy v1 files; re-fetch via Cargo API for named predictions and temporal splits.",
+            "Decoded legacy withRole encoding via `champ_id = val // 10` "
+            "(fixed prior `% num_champions` bug).",
+            "Converted legacy labels (0=Team1 win, 1=Team2 win) to canonical "
+            "(1=Team1/Blue win, 0=Team2/Red win).",
+            "Champion names and timestamps are absent in legacy v1 files; "
+            "re-fetch via Cargo API for named predictions and temporal splits.",
         )
         report = DataQualityReport(
             source=source,
@@ -336,14 +345,15 @@ class LegacyTextDatasetLoader:
         return dataset, report
 
     @staticmethod
-    def _validate_not_corrupted(payload: Sequence[Dict[str, Any]], source: str) -> None:
+    def _validate_not_corrupted(payload: Sequence[dict[str, Any]], source: str) -> None:
         sample = payload[: min(100, len(payload))]
         lengths = {len(item.get("X", [])) for item in sample if isinstance(item, dict)}
 
         if lengths == {2}:
             raise DataValidationError(
                 f"Legacy dataset '{source}' is corrupted (2 features per match instead of 10). "
-                "The original 2024 script saved Team 1 Top twice for single-lane files like `bot.txt`. "
+                "The original 2024 script saved Team 1 Top twice for single-lane files "
+                "like `bot.txt`. "
                 "Use `withRole.txt` or rebuild fresh data with `python build_dataset.py`."
             )
 
@@ -358,8 +368,9 @@ class LegacyTextDatasetLoader:
 
         if checked_10 > 0 and identical_teams / checked_10 > 0.8:
             raise DataValidationError(
-                f"Legacy dataset '{source}' is corrupted: {identical_teams}/{checked_10} sampled rows "
-                "have identical Team 1 and Team 2 picks (original `withoutRole.txt` copy-paste bug). "
+                f"Legacy dataset '{source}' is corrupted: "
+                f"{identical_teams}/{checked_10} sampled rows have identical Team 1 and Team 2 "
+                "picks (original `withoutRole.txt` copy-paste bug). "
                 "Use `withRole.txt` or rebuild fresh data with `python build_dataset.py`."
             )
 

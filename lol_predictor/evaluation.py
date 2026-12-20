@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Iterable, List, Optional
+from collections.abc import Iterable
 
 import numpy as np
 from scipy.stats import rankdata
@@ -55,10 +55,7 @@ def expected_calibration_error(y_true: np.ndarray, y_prob: np.ndarray, n_bins: i
     ece = 0.0
     for i in range(n_bins):
         low, high = edges[i], edges[i + 1]
-        if i == n_bins - 1:
-            mask = (p >= low) & (p <= high)
-        else:
-            mask = (p >= low) & (p < high)
+        mask = (p >= low) & (p <= high) if i == n_bins - 1 else (p >= low) & (p < high)
         count = int(np.sum(mask))
         if count == 0:
             continue
@@ -98,14 +95,14 @@ class ModelEvaluator:
     @staticmethod
     def format_comparison_table(
         results: Iterable[EvaluationMetrics],
-        baseline_name: Optional[str] = None,
+        baseline_name: str | None = None,
     ) -> str:
         """Formats metrics into a readable aligned comparison table sorted by Log-Loss."""
-        rows: List[EvaluationMetrics] = sorted(results, key=lambda r: r.log_loss)
+        rows: list[EvaluationMetrics] = sorted(results, key=lambda r: r.log_loss)
         if not rows:
             return "No evaluation results."
 
-        baseline_loss: Optional[float] = None
+        baseline_loss: float | None = None
         if baseline_name:
             for r in rows:
                 if r.model_name == baseline_name:

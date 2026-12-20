@@ -2,19 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 import numpy as np
 
 from lol_predictor.config import SplitConfig
 from lol_predictor.data_sources import LeaguepediaCargoClient
 from lol_predictor.domain import (
+    TEAM_SIZE,
     DataQualityReport,
-    DataValidationError,
     DatasetSplit,
+    DataValidationError,
     MatchDataset,
     MatchRecord,
-    TEAM_SIZE,
 )
 from lol_predictor.encoding import ChampionEncoder
 
@@ -40,9 +41,9 @@ class DatasetPreprocessor:
         self,
         raw_rows: Sequence[Mapping[str, Any]],
         source: str = "Leaguepedia Cargo API",
-    ) -> Tuple[MatchDataset, DataQualityReport]:
+    ) -> tuple[MatchDataset, DataQualityReport]:
         """Parses raw Cargo API dictionaries and builds a validated MatchDataset."""
-        parsed: List[MatchRecord] = []
+        parsed: list[MatchRecord] = []
         dropped_incomplete = 0
         dropped_invalid_label = 0
 
@@ -67,27 +68,27 @@ class DatasetPreprocessor:
         self,
         records: Sequence[MatchRecord],
         source: str = "<records>",
-        total_raw_override: Optional[int] = None,
+        total_raw_override: int | None = None,
         pre_dropped_incomplete: int = 0,
         pre_dropped_invalid_label: int = 0,
-    ) -> Tuple[MatchDataset, DataQualityReport]:
+    ) -> tuple[MatchDataset, DataQualityReport]:
         """Encodes validated MatchRecord objects into a MatchDataset with quality reporting."""
-        t1_rows: List[List[int]] = []
-        t2_rows: List[List[int]] = []
-        y_rows: List[float] = []
-        patches: List[Optional[str]] = []
-        timestamps: List[str] = []
+        t1_rows: list[list[int]] = []
+        t2_rows: list[list[int]] = []
+        y_rows: list[float] = []
+        patches: list[str | None] = []
+        timestamps: list[str] = []
         any_timestamp = False
         any_patch = False
 
-        seen: set[Tuple[Tuple[int, ...], int]] = set()
+        seen: set[tuple[tuple[int, ...], int]] = set()
         dropped_unknown = 0
         dropped_mirror = 0
         dropped_duplicates = 0
 
         for rec in records:
-            t1_ids: List[int] = []
-            t2_ids: List[int] = []
+            t1_ids: list[int] = []
+            t2_ids: list[int] = []
             unknown_found = False
 
             for name in rec.team1_picks:
@@ -131,8 +132,12 @@ class DatasetPreprocessor:
                 any_timestamp = True
 
         dataset = MatchDataset(
-            team1_ids=np.asarray(t1_rows, dtype=np.int32) if t1_rows else np.empty((0, TEAM_SIZE), dtype=np.int32),
-            team2_ids=np.asarray(t2_rows, dtype=np.int32) if t2_rows else np.empty((0, TEAM_SIZE), dtype=np.int32),
+            team1_ids=np.asarray(t1_rows, dtype=np.int32)
+            if t1_rows
+            else np.empty((0, TEAM_SIZE), dtype=np.int32),
+            team2_ids=np.asarray(t2_rows, dtype=np.int32)
+            if t2_rows
+            else np.empty((0, TEAM_SIZE), dtype=np.int32),
             y=np.asarray(y_rows, dtype=np.float32),
             num_champions=self.encoder.num_champions,
             champion_names=self.encoder.champions,
@@ -162,13 +167,15 @@ class DatasetPreprocessor:
 class DatasetSplitter:
     """Produces deterministic, leak-free train / validation / test splits."""
 
-    def __init__(self, config: Optional[SplitConfig] = None) -> None:
+    def __init__(self, config: SplitConfig | None = None) -> None:
         self.config = config or SplitConfig()
 
     def split(self, dataset: MatchDataset) -> DatasetSplit:
         n = len(dataset)
         if n < 10:
-            raise DataValidationError(f"Need at least 10 records to create train/val/test splits; got {n}.")
+            raise DataValidationError(
+                f"Need at least 10 records to create train/val/test splits; got {n}."
+            )
 
         if self.config.temporal:
             if not dataset.has_timestamps:
@@ -217,10 +224,10 @@ class DatasetSplitter:
         val_size: float,
         test_size: float,
         rng: np.random.Generator,
-    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-        train_parts: List[np.ndarray] = []
-        val_parts: List[np.ndarray] = []
-        test_parts: List[np.ndarray] = []
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        train_parts: list[np.ndarray] = []
+        val_parts: list[np.ndarray] = []
+        test_parts: list[np.ndarray] = []
 
         for cls in np.unique(y):
             cls_idx = np.flatnonzero(y == cls)

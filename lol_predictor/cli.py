@@ -6,14 +6,14 @@ import argparse
 import logging
 import pickle
 import sys
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Optional, Sequence
 
 import numpy as np
 
 from lol_predictor.config import FetchConfig, SplitConfig, TrainingConfig
 from lol_predictor.data_sources import LeaguepediaCargoClient
-from lol_predictor.domain import MatchDataset, TEAM_SIZE
+from lol_predictor.domain import TEAM_SIZE, MatchDataset
 from lol_predictor.evaluation import ModelEvaluator
 from lol_predictor.oracles_elixir import OraclesElixirLoader
 from lol_predictor.pipeline import DatasetBuilderPipeline, TrainingPipeline
@@ -58,7 +58,11 @@ def _cmd_train(args: argparse.Namespace) -> int:
             save_best_path=args.save_model,
             half_life_days=args.half_life_days,
         )
-        if args.save_model and loader.last_tracker_ is not None and loader.last_encoder_ is not None:
+        if (
+            args.save_model
+            and loader.last_tracker_ is not None
+            and loader.last_encoder_ is not None
+        ):
             state_path = Path(f"{args.save_model}.state.pkl")
             state_path.parent.mkdir(parents=True, exist_ok=True)
             with state_path.open("wb") as handle:
@@ -85,7 +89,8 @@ def _cmd_train(args: argparse.Namespace) -> int:
     print(result.dataset_report.format_summary())
     print(
         f"\nSplit ({result.split.strategy}, seed={result.split.random_state}): "
-        f"train={len(result.split.train):,}, val={len(result.split.val):,}, test={len(result.split.test):,}"
+        f"train={len(result.split.train):,}, val={len(result.split.val):,}, "
+        f"test={len(result.split.test):,}"
     )
 
     print("\n=== Test Set Model Comparison (sorted by Log-Loss, lower is better) ===")
@@ -149,7 +154,16 @@ def _cmd_recommend(args: argparse.Namespace) -> int:
     from lol_predictor.domain import Role
     from lol_predictor.models.base import BaseMatchPredictor
 
-    role_lookup = {"top": Role.TOP, "jng": Role.JUNGLE, "jungle": Role.JUNGLE, "mid": Role.MID, "bot": Role.BOT, "adc": Role.BOT, "sup": Role.SUPPORT, "support": Role.SUPPORT}
+    role_lookup = {
+        "top": Role.TOP,
+        "jng": Role.JUNGLE,
+        "jungle": Role.JUNGLE,
+        "mid": Role.MID,
+        "bot": Role.BOT,
+        "adc": Role.BOT,
+        "sup": Role.SUPPORT,
+        "support": Role.SUPPORT,
+    }
     target_role = role_lookup.get(args.role.strip().lower())
     if target_role is None:
         raise ValueError(f"Unknown role {args.role!r}. Use one of: top, jng, mid, bot, sup.")
@@ -179,13 +193,16 @@ def _cmd_recommend(args: argparse.Namespace) -> int:
             norm = "Nunu & Willump"
         return rework_tracker.resolve(norm, args.date) if use_reworks else norm
 
-    def _parse_partial(raw_csv: str) -> list[Optional[int]]:
+    def _parse_partial(raw_csv: str) -> list[int | None]:
         if not raw_csv.strip():
             return [None] * TEAM_SIZE
         parts = [p.strip() for p in raw_csv.split(",")]
         if len(parts) != TEAM_SIZE:
-            raise ValueError(f"Expected {TEAM_SIZE} comma-separated slots (use '?' for empty), got {len(parts)}: {raw_csv!r}")
-        out: list[Optional[int]] = []
+            raise ValueError(
+                f"Expected {TEAM_SIZE} comma-separated slots (use '?' for empty), "
+                f"got {len(parts)}: {raw_csv!r}"
+            )
+        out: list[int | None] = []
         for p in parts:
             if not p or p in ("?", "-", "_", "none", "None"):
                 out.append(None)
@@ -203,9 +220,7 @@ def _cmd_recommend(args: argparse.Namespace) -> int:
     taken_ids = {x for x in (b_slots + r_slots) if x is not None} | banned_ids
 
     # Build active-era candidate list (skip pre-rework tokens for args.date).
-    base_names = {
-        name.split(" (v2:")[0] for name in encoder.champions
-    }
+    base_names = {name.split(" (v2:")[0] for name in encoder.champions}
     candidate_ids: list[int] = []
     candidate_names: list[str] = []
     for base in sorted(base_names):
@@ -224,7 +239,11 @@ def _cmd_recommend(args: argparse.Namespace) -> int:
             if key[0] == r_idx:
                 role_seen.add(key[1])
                 role_seen.add(key[2])
-        filtered = [(cid, name) for cid, name in zip(candidate_ids, candidate_names) if cid in role_seen]
+        filtered = [
+            (cid, name)
+            for cid, name in zip(candidate_ids, candidate_names, strict=False)
+            if cid in role_seen
+        ]
         if filtered:
             candidate_ids = [c for c, _ in filtered]
             candidate_names = [n for _, n in filtered]
@@ -232,12 +251,15 @@ def _cmd_recommend(args: argparse.Namespace) -> int:
     if not candidate_ids:
         raise ValueError("No eligible candidate champions remain after filtering picks/bans.")
 
-    # Fill any other unfilled '?' slots with a consistent placeholder (slot 0 of candidates' non-taken list).
+    # Fill any other unfilled '?' slots with a consistent placeholder
+    # (slot 0 of candidates' non-taken list).
     filler_id = candidate_ids[0]
     base_b = [x if x is not None else filler_id for x in b_slots]
     base_r = [x if x is not None else filler_id for x in r_slots]
     other_unfilled = sum(
-        1 for s, lst in (("blue", b_slots), ("red", r_slots)) for idx, val in enumerate(lst)
+        1
+        for s, lst in (("blue", b_slots), ("red", r_slots))
+        for idx, val in enumerate(lst)
         if val is None and not (s == target_side and idx == int(target_role))
     )
 
@@ -274,8 +296,12 @@ def _cmd_recommend(args: argparse.Namespace) -> int:
     side_probs = blue_probs if target_side == "blue" else (1.0 - blue_probs)
     baseline_prob = float(np.median(side_probs))
 
-    ranked = sorted(zip(candidate_names, side_probs), key=lambda x: x[1], reverse=True)
-    print(f"=== Top {args.top_k} {target_side.capitalize()} {target_role.label} Recommendations ===")
+    ranked = sorted(
+        zip(candidate_names, side_probs, strict=False), key=lambda x: x[1], reverse=True
+    )
+    print(
+        f"=== Top {args.top_k} {target_side.capitalize()} {target_role.label} Recommendations ==="
+    )
     print(f"Model: {model.name} | Candidates evaluated: {m}")
     if other_unfilled > 0:
         print(f"Note: {other_unfilled} other '?' slot(s) were filled neutrally for scoring.")
@@ -311,7 +337,9 @@ def _cmd_predict(args: argparse.Namespace) -> int:
     def _encode_picks(raw_csv: str) -> list[int]:
         raw_list = [p.strip() for p in raw_csv.split(",") if p.strip()]
         if len(raw_list) != TEAM_SIZE:
-            raise ValueError(f"Expected {TEAM_SIZE} comma-separated picks, got {len(raw_list)}: {raw_csv!r}")
+            raise ValueError(
+                f"Expected {TEAM_SIZE} comma-separated picks, got {len(raw_list)}: {raw_csv!r}"
+            )
         ids = []
         for name in raw_list:
             norm = encoder.normalize_name(name)
@@ -349,11 +377,18 @@ def _cmd_predict(args: argparse.Namespace) -> int:
     print(f"Model: {model.name}")
     b_snap = tracker.team_snapshot(args.blue_team)
     r_snap = tracker.team_snapshot(args.red_team)
-    b_info = f" (Glicko {b_snap[0]:.0f} ± {b_snap[1]:.0f}, {b_snap[2]}g)" if b_snap else " (unseen team)"
-    r_info = f" (Glicko {r_snap[0]:.0f} ± {r_snap[1]:.0f}, {r_snap[2]}g)" if r_snap else " (unseen team)"
+    b_info = (
+        f" (Glicko {b_snap[0]:.0f} ± {b_snap[1]:.0f}, {b_snap[2]}g)" if b_snap else " (unseen team)"
+    )
+    r_info = (
+        f" (Glicko {r_snap[0]:.0f} ± {r_snap[1]:.0f}, {r_snap[2]}g)" if r_snap else " (unseen team)"
+    )
     print(f"Blue: {args.blue_team}{b_info}")
     print(f"Red:  {args.red_team}{r_info}")
-    print(f"Win Probability -> {args.blue_team}: {p_blue * 100:.2f}% | {args.red_team}: {(1.0 - p_blue) * 100:.2f}%")
+    print(
+        f"Win Probability -> {args.blue_team}: {p_blue * 100:.2f}% | "
+        f"{args.red_team}: {(1.0 - p_blue) * 100:.2f}%"
+    )
     print(f"Predicted Winner: {winner}")
 
     factors = model.explain_match(single, encoder.champions, top_k=6)
@@ -414,72 +449,155 @@ def build_parser() -> argparse.ArgumentParser:
     train_p.add_argument("--val-size", type=float, default=0.15, help="Validation fraction.")
     train_p.add_argument("--test-size", type=float, default=0.15, help="Test fraction.")
     train_p.add_argument("--seed", type=int, default=42, help="Random seed for splitting/training.")
-    train_p.add_argument("--temporal", action="store_true", help="Split chronologically by match timestamp.")
-    train_p.add_argument("--no-stratify", action="store_true", help="Disable stratified random split.")
-    train_p.add_argument("--save-model", type=str, default=None, help="Optional path to save the best model.")
-    train_p.add_argument("--half-life-days", type=float, default=365.0, help="Recency decay half-life in days (default: 365).")
-    train_p.add_argument("--no-reworks", action="store_true", help="Disable champion rework-era versioning.")
-    train_p.add_argument("--min-year", type=int, default=None, help="Optional minimum year when loading Oracle's Elixir CSVs.")
+    train_p.add_argument(
+        "--temporal", action="store_true", help="Split chronologically by match timestamp."
+    )
+    train_p.add_argument(
+        "--no-stratify", action="store_true", help="Disable stratified random split."
+    )
+    train_p.add_argument(
+        "--save-model", type=str, default=None, help="Optional path to save the best model."
+    )
+    train_p.add_argument(
+        "--half-life-days",
+        type=float,
+        default=365.0,
+        help="Recency decay half-life in days (default: 365).",
+    )
+    train_p.add_argument(
+        "--no-reworks", action="store_true", help="Disable champion rework-era versioning."
+    )
+    train_p.add_argument(
+        "--min-year",
+        type=int,
+        default=None,
+        help="Optional minimum year when loading Oracle's Elixir CSVs.",
+    )
     train_p.set_defaults(func=_cmd_train)
 
     inspect_p = subparsers.add_parser("inspect", help="Validate and inspect a dataset file.")
     inspect_p.add_argument("dataset", help="Path to a dataset file.")
     inspect_p.set_defaults(func=_cmd_inspect)
 
-    analyze_p = subparsers.add_parser("analyze", help="Show rework impact and strongest role-champion picks.")
-    analyze_p.add_argument("dataset", nargs="?", default="data/", help="Path to Oracle's Elixir CSV or directory.")
-    analyze_p.add_argument("--top-k", type=int, default=15, help="Number of top/bottom picks to display.")
-    analyze_p.add_argument("--min-year", type=int, default=None, help="Optional minimum year filter.")
-    analyze_p.add_argument("--no-reworks", action="store_true", help="Disable rework-era versioning.")
+    analyze_p = subparsers.add_parser(
+        "analyze", help="Show rework impact and strongest role-champion picks."
+    )
+    analyze_p.add_argument(
+        "dataset", nargs="?", default="data/", help="Path to Oracle's Elixir CSV or directory."
+    )
+    analyze_p.add_argument(
+        "--top-k", type=int, default=15, help="Number of top/bottom picks to display."
+    )
+    analyze_p.add_argument(
+        "--min-year", type=int, default=None, help="Optional minimum year filter."
+    )
+    analyze_p.add_argument(
+        "--no-reworks", action="store_true", help="Disable rework-era versioning."
+    )
     analyze_p.set_defaults(func=_cmd_analyze)
 
-    predict_p = subparsers.add_parser("predict", help="Predict an upcoming 5v5 match using a saved model and state.")
-    predict_p.add_argument("--model", type=str, default="models/best.pkl", help="Path to saved model.")
-    predict_p.add_argument("--state", type=str, default=None, help="Optional path to saved .state.pkl.")
+    predict_p = subparsers.add_parser(
+        "predict", help="Predict an upcoming 5v5 match using a saved model and state."
+    )
+    predict_p.add_argument(
+        "--model", type=str, default="models/best.pkl", help="Path to saved model."
+    )
+    predict_p.add_argument(
+        "--state", type=str, default=None, help="Optional path to saved .state.pkl."
+    )
     predict_p.add_argument("--blue-team", type=str, required=True, help="Blue side team name.")
     predict_p.add_argument("--red-team", type=str, required=True, help="Red side team name.")
-    predict_p.add_argument("--blue-picks", type=str, required=True, help="5 comma-separated Blue picks (Top..Sup).")
-    predict_p.add_argument("--red-picks", type=str, required=True, help="5 comma-separated Red picks (Top..Sup).")
-    predict_p.add_argument("--league", type=str, default=None, help="Optional league code (e.g. LCK, LEC, LPL).")
-    predict_p.add_argument("--date", type=str, default="2026-12-20", help="Match date YYYY-MM-DD (default: 2026-12-20).")
+    predict_p.add_argument(
+        "--blue-picks", type=str, required=True, help="5 comma-separated Blue picks (Top..Sup)."
+    )
+    predict_p.add_argument(
+        "--red-picks", type=str, required=True, help="5 comma-separated Red picks (Top..Sup)."
+    )
+    predict_p.add_argument(
+        "--league", type=str, default=None, help="Optional league code (e.g. LCK, LEC, LPL)."
+    )
+    predict_p.add_argument(
+        "--date",
+        type=str,
+        default="2026-12-20",
+        help="Match date YYYY-MM-DD (default: 2026-12-20).",
+    )
     predict_p.set_defaults(func=_cmd_predict)
 
-    rec_p = subparsers.add_parser("recommend", help="Recommend the best champion for a role given a partial/full draft.")
+    rec_p = subparsers.add_parser(
+        "recommend", help="Recommend the best champion for a role given a partial/full draft."
+    )
     rec_p.add_argument("--model", type=str, default="models/best.pkl", help="Path to saved model.")
     rec_p.add_argument("--state", type=str, default=None, help="Optional path to saved .state.pkl.")
-    rec_p.add_argument("--side", type=str, required=True, choices=["blue", "red"], help="Side you are picking for.")
-    rec_p.add_argument("--role", type=str, required=True, help="Role to fill: top, jng, mid, bot, sup.")
-    rec_p.add_argument("--blue-picks", type=str, default="", help="5 comma-separated Blue picks (use '?' for empty slots).")
-    rec_p.add_argument("--red-picks", type=str, default="", help="5 comma-separated Red picks (use '?' for empty slots).")
-    rec_p.add_argument("--bans", type=str, default="", help="Optional comma-separated banned champions.")
+    rec_p.add_argument(
+        "--side", type=str, required=True, choices=["blue", "red"], help="Side you are picking for."
+    )
+    rec_p.add_argument(
+        "--role", type=str, required=True, help="Role to fill: top, jng, mid, bot, sup."
+    )
+    rec_p.add_argument(
+        "--blue-picks",
+        type=str,
+        default="",
+        help="5 comma-separated Blue picks (use '?' for empty slots).",
+    )
+    rec_p.add_argument(
+        "--red-picks",
+        type=str,
+        default="",
+        help="5 comma-separated Red picks (use '?' for empty slots).",
+    )
+    rec_p.add_argument(
+        "--bans", type=str, default="", help="Optional comma-separated banned champions."
+    )
     rec_p.add_argument("--blue-team", type=str, default="Unknown", help="Optional Blue team name.")
     rec_p.add_argument("--red-team", type=str, default="Unknown", help="Optional Red team name.")
     rec_p.add_argument("--league", type=str, default=None, help="Optional league code.")
     rec_p.add_argument("--date", type=str, default="2026-12-20", help="Match date YYYY-MM-DD.")
-    rec_p.add_argument("--top-k", type=int, default=10, help="Number of recommendations to display.")
-    rec_p.add_argument("--only-role-viable", action="store_true", help="Restrict to champions seen in that role historically.")
+    rec_p.add_argument(
+        "--top-k", type=int, default=10, help="Number of recommendations to display."
+    )
+    rec_p.add_argument(
+        "--only-role-viable",
+        action="store_true",
+        help="Restrict to champions seen in that role historically.",
+    )
     rec_p.set_defaults(func=_cmd_recommend)
 
-    build_p = subparsers.add_parser("build-dataset", help="Fetch matches from Leaguepedia Cargo API.")
+    build_p = subparsers.add_parser(
+        "build-dataset", help="Fetch matches from Leaguepedia Cargo API."
+    )
     build_p.add_argument(
         "--max-records",
         type=int,
         default=20000,
         help="Maximum number of match records to download (default: 20000).",
     )
-    build_p.add_argument("--patch", type=str, default=None, help="Optional patch filter (e.g. 14.15).")
-    build_p.add_argument("--since-date", type=str, default=None, help="Optional UTC date filter (YYYY-MM-DD).")
-    build_p.add_argument("--page-size", type=int, default=500, help="Records per Cargo API page (max 500).")
+    build_p.add_argument(
+        "--patch", type=str, default=None, help="Optional patch filter (e.g. 14.15)."
+    )
+    build_p.add_argument(
+        "--since-date", type=str, default=None, help="Optional UTC date filter (YYYY-MM-DD)."
+    )
+    build_p.add_argument(
+        "--page-size", type=int, default=500, help="Records per Cargo API page (max 500)."
+    )
     build_p.add_argument("--delay", type=float, default=0.5, help="Seconds between API requests.")
-    build_p.add_argument("--output", type=str, default="data/expanded_dataset.json", help="Encoded v2 output path.")
-    build_p.add_argument("--raw-output", type=str, default="data/raw_matches.json", help="Raw named matches path.")
-    build_p.add_argument("--no-raw", action="store_true", help="Skip saving raw named match records.")
+    build_p.add_argument(
+        "--output", type=str, default="data/expanded_dataset.json", help="Encoded v2 output path."
+    )
+    build_p.add_argument(
+        "--raw-output", type=str, default="data/raw_matches.json", help="Raw named matches path."
+    )
+    build_p.add_argument(
+        "--no-raw", action="store_true", help="Skip saving raw named match records."
+    )
     build_p.set_defaults(func=_cmd_build)
 
     return parser
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     _configure_logging(args.verbose)
@@ -490,15 +608,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 1
 
 
-def train_main(argv: Optional[Sequence[str]] = None) -> int:
+def train_main(argv: Sequence[str] | None = None) -> int:
     """Backward-compatible wrapper for `python main.py [dataset]`."""
     raw = list(sys.argv[1:] if argv is None else argv)
-    if raw and raw[0] in ("train", "inspect", "analyze", "predict", "recommend", "build-dataset", "-h", "--help"):
+    if raw and raw[0] in (
+        "train",
+        "inspect",
+        "analyze",
+        "predict",
+        "recommend",
+        "build-dataset",
+        "-h",
+        "--help",
+    ):
         return main(raw)
     return main(["train", *raw])
 
 
-def build_dataset_main(argv: Optional[Sequence[str]] = None) -> int:
+def build_dataset_main(argv: Sequence[str] | None = None) -> int:
     """Backward-compatible wrapper for `python build_dataset.py [max_records]`."""
     raw = list(sys.argv[1:] if argv is None else argv)
     if raw and raw[0].isdigit():

@@ -8,8 +8,8 @@ era-specific identifier such as `"Aatrox"` vs `"Aatrox (v2:2018)"`.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -29,7 +29,7 @@ class ChampionRework:
 
 
 # Curated list of major VGUs & kit-defining reworks in League of Legends history.
-MAJOR_REWORKS: Tuple[ChampionRework, ...] = (
+MAJOR_REWORKS: tuple[ChampionRework, ...] = (
     ChampionRework("Sion", "2014-10-09", "v2:2014"),
     ChampionRework("Gangplank", "2015-07-22", "v2:2015"),
     ChampionRework("Fiora", "2015-08-05", "v2:2015"),
@@ -64,14 +64,14 @@ class ChampionReworkTracker:
     """Applies era versioning to champion names based on match date."""
 
     def __init__(self, reworks: Sequence[ChampionRework] = MAJOR_REWORKS) -> None:
-        by_champ: Dict[str, List[ChampionRework]] = {}
+        by_champ: dict[str, list[ChampionRework]] = {}
         for rw in reworks:
             by_champ.setdefault(rw.champion, []).append(rw)
         for entries in by_champ.values():
             entries.sort(key=lambda r: r.rework_date)
         self._by_champ = by_champ
 
-    def resolve(self, champion: str, match_date: Optional[str]) -> str:
+    def resolve(self, champion: str, match_date: str | None) -> str:
         """Returns the era-versioned champion name for a given match date (YYYY-MM-DD...)."""
         if not match_date or champion not in self._by_champ:
             return champion
@@ -84,7 +84,7 @@ class ChampionReworkTracker:
                 break
         return era
 
-    def tracked_champions(self) -> Tuple[str, ...]:
+    def tracked_champions(self) -> tuple[str, ...]:
         return tuple(sorted(self._by_champ.keys()))
 
 
@@ -136,7 +136,7 @@ def format_rework_impact_table(
         np.add.at(games, team2_ids[:, col], 1)
         np.add.at(wins, team2_ids[:, col], (1 - y.astype(np.int64)))
 
-    rows: List[Tuple[str, str, int, float, int, float, float]] = []
+    rows: list[tuple[str, str, int, float, int, float, float]] = []
     for rw in reworks:
         pre_id = name_to_id.get(rw.champion)
         post_id = name_to_id.get(rw.era_name)
@@ -179,7 +179,7 @@ def format_rework_matchup_shifts(
     """Finds the biggest pre- vs post-rework winrate swings against specific lane opponents."""
     name_to_id = {name: i for i, name in enumerate(champion_names)}
     # matchup[(champ_id, opp_id)] = [games, wins]
-    matchups: Dict[Tuple[int, int], List[int]] = {}
+    matchups: dict[tuple[int, int], list[int]] = {}
     n = len(y)
     y_int = y.astype(np.int64)
 
@@ -195,7 +195,7 @@ def format_rework_matchup_shifts(
             st2[0] += 1
             st2[1] += 1 - t1_won
 
-    shifts: List[Tuple[str, str, int, float, int, float, float]] = []
+    shifts: list[tuple[str, str, int, float, int, float, float]] = []
     for rw in reworks:
         pre_id = name_to_id.get(rw.champion)
         post_id = name_to_id.get(rw.era_name)
@@ -212,7 +212,9 @@ def format_rework_matchup_shifts(
                 continue
             pre_wr = pre_st[1] / pre_st[0]
             post_wr = post_st[1] / post_st[0]
-            shifts.append((rw.champion, opp_name, pre_st[0], pre_wr, post_st[0], post_wr, post_wr - pre_wr))
+            shifts.append(
+                (rw.champion, opp_name, pre_st[0], pre_wr, post_st[0], post_wr, post_wr - pre_wr)
+            )
 
     if not shifts:
         return f"No rework matchup pairs met min_games={min_games}."

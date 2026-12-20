@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple
 
 from lol_predictor.config import FetchConfig, SplitConfig, TrainingConfig
 from lol_predictor.data_sources import LeaguepediaCargoClient, MatchDataSource
@@ -19,15 +19,15 @@ from lol_predictor.domain import (
 from lol_predictor.encoding import ChampionEncoder
 from lol_predictor.evaluation import ModelEvaluator
 from lol_predictor.models import (
-    BaseMatchPredictor,
-    EnsemblePredictor,
-    FactorizationMachinePredictor,
     HAS_SKLEARN,
     HAS_TENSORFLOW,
     HAS_XGBOOST,
+    BaseMatchPredictor,
+    EnsemblePredictor,
+    FactorizationMachinePredictor,
     LogisticRegressionPredictor,
-    MLPChampionPredictor,
     MajorityClassPredictor,
+    MLPChampionPredictor,
     SiameseEmbeddingPredictor,
     XGBoostPredictor,
 )
@@ -37,7 +37,7 @@ from lol_predictor.storage import DatasetRepository, JsonDatasetRepository
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_L2_GRID: Tuple[float, ...] = (0.1, 0.5, 1.0, 3.0, 10.0, 30.0, 100.0)
+DEFAULT_L2_GRID: tuple[float, ...] = (0.1, 0.5, 1.0, 3.0, 10.0, 30.0, 100.0)
 
 
 @dataclass(frozen=True)
@@ -46,9 +46,9 @@ class BenchmarkResult:
 
     dataset_report: DataQualityReport
     split: DatasetSplit
-    metrics: Tuple[EvaluationMetrics, ...]
-    models: Tuple[BaseMatchPredictor, ...]
-    skipped_models: Tuple[Tuple[str, str], ...]
+    metrics: tuple[EvaluationMetrics, ...]
+    models: tuple[BaseMatchPredictor, ...]
+    skipped_models: tuple[tuple[str, str], ...]
 
 
 class TrainingPipeline:
@@ -60,10 +60,10 @@ class TrainingPipeline:
 
     def __init__(
         self,
-        repository: Optional[DatasetRepository] = None,
-        splitter: Optional[DatasetSplitter] = None,
-        evaluator: Optional[ModelEvaluator] = None,
-        training_config: Optional[TrainingConfig] = None,
+        repository: DatasetRepository | None = None,
+        splitter: DatasetSplitter | None = None,
+        evaluator: ModelEvaluator | None = None,
+        training_config: TrainingConfig | None = None,
     ) -> None:
         self.repository = repository or JsonDatasetRepository()
         self.splitter = splitter or DatasetSplitter(SplitConfig())
@@ -74,10 +74,10 @@ class TrainingPipeline:
         self,
         has_role_order: bool,
         has_extra_features: bool = False,
-    ) -> Tuple[List[BaseMatchPredictor], List[Tuple[str, str]]]:
+    ) -> tuple[list[BaseMatchPredictor], list[tuple[str, str]]]:
         """Constructs available models and explicitly records any skipped optional backends."""
         cfg = self.training_config
-        models: List[BaseMatchPredictor] = [
+        models: list[BaseMatchPredictor] = [
             MajorityClassPredictor(),
             LogisticRegressionPredictor(
                 feature_mode="composition",
@@ -114,7 +114,7 @@ class TrainingPipeline:
                 )
 
         feature_mode = "role_aware" if has_role_order else "composition"
-        skipped: List[Tuple[str, str]] = []
+        skipped: list[tuple[str, str]] = []
 
         if HAS_SKLEARN:
             models.append(
@@ -184,8 +184,8 @@ class TrainingPipeline:
     def run(
         self,
         dataset_path: str | Path,
-        models: Optional[Sequence[BaseMatchPredictor]] = None,
-        save_best_path: Optional[str | Path] = None,
+        models: Sequence[BaseMatchPredictor] | None = None,
+        save_best_path: str | Path | None = None,
     ) -> BenchmarkResult:
         dataset, report = self.repository.load(dataset_path)
         return self.run_on_dataset(dataset, report, models=models, save_best_path=save_best_path)
@@ -194,9 +194,9 @@ class TrainingPipeline:
         self,
         dataset: MatchDataset,
         report: DataQualityReport,
-        models: Optional[Sequence[BaseMatchPredictor]] = None,
-        save_best_path: Optional[str | Path] = None,
-        half_life_days: Optional[float] = 365.0,
+        models: Sequence[BaseMatchPredictor] | None = None,
+        save_best_path: str | Path | None = None,
+        half_life_days: float | None = 365.0,
     ) -> BenchmarkResult:
         split = self.splitter.split(dataset)
         if models is None:
@@ -208,7 +208,11 @@ class TrainingPipeline:
             model_list, skipped = list(models), []
 
         sample_weight = None
-        if half_life_days is not None and split.train.has_timestamps and split.train.timestamps is not None:
+        if (
+            half_life_days is not None
+            and split.train.has_timestamps
+            and split.train.timestamps is not None
+        ):
             sample_weight = compute_exponential_time_weights(
                 split.train.timestamps, half_life_days=half_life_days
             )
@@ -219,8 +223,8 @@ class TrainingPipeline:
                 float(sample_weight.max()),
             )
 
-        metrics_list: List[EvaluationMetrics] = []
-        fitted_models: List[BaseMatchPredictor] = []
+        metrics_list: list[EvaluationMetrics] = []
+        fitted_models: list[BaseMatchPredictor] = []
 
         for model in model_list:
             logger.info("Training %s ...", model.name)
@@ -273,9 +277,9 @@ class DatasetBuilderPipeline:
 
     def __init__(
         self,
-        data_source: Optional[MatchDataSource] = None,
-        repository: Optional[JsonDatasetRepository] = None,
-        fetch_config: Optional[FetchConfig] = None,
+        data_source: MatchDataSource | None = None,
+        repository: JsonDatasetRepository | None = None,
+        fetch_config: FetchConfig | None = None,
     ) -> None:
         self.data_source = data_source or LeaguepediaCargoClient(config=fetch_config)
         self.repository = repository or JsonDatasetRepository()
@@ -284,10 +288,10 @@ class DatasetBuilderPipeline:
         self,
         max_records: int = 20000,
         output_path: str | Path = "data/expanded_dataset.json",
-        raw_output_path: Optional[str | Path] = "data/raw_matches.json",
-        patch: Optional[str] = None,
-        since_date: Optional[str] = None,
-    ) -> Tuple[Path, DataQualityReport]:
+        raw_output_path: str | Path | None = "data/raw_matches.json",
+        patch: str | None = None,
+        since_date: str | None = None,
+    ) -> tuple[Path, DataQualityReport]:
         champions = self.data_source.fetch_champion_names()
         encoder = ChampionEncoder(champions)
         raw_rows = self.data_source.fetch_matches(
@@ -296,7 +300,7 @@ class DatasetBuilderPipeline:
             since_date=since_date,
         )
 
-        parsed_records: List[MatchRecord] = []
+        parsed_records: list[MatchRecord] = []
         dropped_incomplete = 0
         dropped_invalid_label = 0
         for row in raw_rows:

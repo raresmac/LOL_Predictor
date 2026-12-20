@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
 
 import numpy as np
-
 
 TEAM_SIZE = 5
 DATASET_SCHEMA_VERSION = 2
@@ -52,15 +52,15 @@ class MatchRecord:
         team1_win == 0  -> Team 2 (Red side) won
     """
 
-    team1_picks: Tuple[str, ...]
-    team2_picks: Tuple[str, ...]
+    team1_picks: tuple[str, ...]
+    team2_picks: tuple[str, ...]
     team1_win: int
-    patch: Optional[str] = None
-    played_at: Optional[str] = None
-    team1_name: Optional[str] = None
-    team2_name: Optional[str] = None
-    tournament: Optional[str] = None
-    match_id: Optional[str] = None
+    patch: str | None = None
+    played_at: str | None = None
+    team1_name: str | None = None
+    team2_name: str | None = None
+    tournament: str | None = None
+    match_id: str | None = None
 
     def __post_init__(self) -> None:
         if len(self.team1_picks) != TEAM_SIZE or len(self.team2_picks) != TEAM_SIZE:
@@ -75,7 +75,7 @@ class MatchRecord:
     def is_role_ordered(self) -> bool:
         return True
 
-    def all_picks(self) -> Tuple[str, ...]:
+    def all_picks(self) -> tuple[str, ...]:
         return self.team1_picks + self.team2_picks
 
 
@@ -95,7 +95,7 @@ class DataQualityReport:
     has_timestamps: bool = False
     has_champion_names: bool = False
     blue_win_rate: float = 0.0
-    notes: Tuple[str, ...] = field(default_factory=tuple)
+    notes: tuple[str, ...] = field(default_factory=tuple)
 
     def format_summary(self) -> str:
         lines = [
@@ -126,8 +126,8 @@ class MatchDataset:
     Validated, vectorized match dataset using zero-indexed champion IDs (0..num_champions-1).
 
     Convention:
-        team1_ids: shape (N, 5), int32, ordered [TOP, JUNGLE, MID, BOT, SUPPORT] when has_role_order=True
-        team2_ids: shape (N, 5), int32, ordered [TOP, JUNGLE, MID, BOT, SUPPORT] when has_role_order=True
+        team1_ids: shape (N, 5), int32, ordered [TOP, JUNGLE, MID, BOT, SUPPORT] if has_role_order
+        team2_ids: shape (N, 5), int32, ordered [TOP, JUNGLE, MID, BOT, SUPPORT] if has_role_order
         y:         shape (N,),   float32, 1.0 = Team 1 (Blue) win, 0.0 = Team 2 (Red) win
     """
 
@@ -135,22 +135,28 @@ class MatchDataset:
     team2_ids: np.ndarray
     y: np.ndarray
     num_champions: int
-    champion_names: Tuple[str, ...] = ()
+    champion_names: tuple[str, ...] = ()
     has_role_order: bool = True
-    timestamps: Optional[np.ndarray] = None
-    patches: Optional[Tuple[Optional[str], ...]] = None
-    extra_features: Optional[np.ndarray] = None
-    extra_feature_names: Tuple[str, ...] = ()
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    timestamps: np.ndarray | None = None
+    patches: tuple[str | None, ...] | None = None
+    extra_features: np.ndarray | None = None
+    extra_feature_names: tuple[str, ...] = ()
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.team1_ids.ndim != 2 or self.team1_ids.shape[1] != TEAM_SIZE:
-            raise DataValidationError(f"team1_ids must have shape (N, {TEAM_SIZE}), got {self.team1_ids.shape}.")
+            raise DataValidationError(
+                f"team1_ids must have shape (N, {TEAM_SIZE}), got {self.team1_ids.shape}."
+            )
         if self.team2_ids.ndim != 2 or self.team2_ids.shape[1] != TEAM_SIZE:
-            raise DataValidationError(f"team2_ids must have shape (N, {TEAM_SIZE}), got {self.team2_ids.shape}.")
+            raise DataValidationError(
+                f"team2_ids must have shape (N, {TEAM_SIZE}), got {self.team2_ids.shape}."
+            )
         n = len(self.y)
         if self.team1_ids.shape[0] != n or self.team2_ids.shape[0] != n:
-            raise DataValidationError("team1_ids, team2_ids, and y must have the same number of rows.")
+            raise DataValidationError(
+                "team1_ids, team2_ids, and y must have the same number of rows."
+            )
         if self.num_champions < 1:
             raise DataValidationError("num_champions must be at least 1.")
         if n > 0:
@@ -158,7 +164,8 @@ class MatchDataset:
             max_id = int(max(self.team1_ids.max(), self.team2_ids.max()))
             if min_id < 0 or max_id >= self.num_champions:
                 raise DataValidationError(
-                    f"Champion IDs out of bounds [0, {self.num_champions - 1}]: found [{min_id}, {max_id}]."
+                    f"Champion IDs out of bounds [0, {self.num_champions - 1}]: "
+                    f"found [{min_id}, {max_id}]."
                 )
         if self.timestamps is not None and len(self.timestamps) != n:
             raise DataValidationError("timestamps length must match dataset size.")
@@ -224,7 +231,7 @@ class EvaluationMetrics:
     brier_score: float
     roc_auc: float
     ece: float
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -235,6 +242,6 @@ class PredictionResult:
     team2_win_probability: float
     predicted_winner: Side
     model_name: str
-    team1_picks: Optional[Tuple[str, ...]] = None
-    team2_picks: Optional[Tuple[str, ...]] = None
-    top_factors: Tuple[Tuple[str, float], ...] = ()
+    team1_picks: tuple[str, ...] | None = None
+    team2_picks: tuple[str, ...] | None = None
+    top_factors: tuple[tuple[str, float], ...] = ()

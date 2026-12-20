@@ -7,7 +7,12 @@ import unittest
 import numpy as np
 
 from lol_predictor.config import SplitConfig
-from lol_predictor.domain import DataValidationError, MatchDataset, MatchRecord, OptionalDependencyError
+from lol_predictor.domain import (
+    DataValidationError,
+    MatchDataset,
+    MatchRecord,
+    OptionalDependencyError,
+)
 from lol_predictor.encoding import ChampionEncoder
 from lol_predictor.evaluation import (
     ModelEvaluator,
@@ -82,7 +87,9 @@ class TestPreprocessingAndSplit(unittest.TestCase):
 
     def test_stratified_and_temporal_splits(self) -> None:
         ds = _make_synthetic_dataset(200)
-        split = DatasetSplitter(SplitConfig(val_size=0.15, test_size=0.15, random_state=42)).split(ds)
+        split = DatasetSplitter(SplitConfig(val_size=0.15, test_size=0.15, random_state=42)).split(
+            ds
+        )
         self.assertEqual(len(split.train) + len(split.val) + len(split.test), 200)
         self.assertAlmostEqual(split.train.blue_win_rate, split.test.blue_win_rate, delta=0.03)
 
@@ -109,13 +116,15 @@ class TestModelsAndEvaluation(unittest.TestCase):
 
     def test_role_aware_beats_composition_on_role_signal(self) -> None:
         ds = _make_synthetic_dataset(1200, seed=11)
-        split = DatasetSplitter(SplitConfig(val_size=0.15, test_size=0.2, random_state=11)).split(ds)
+        split = DatasetSplitter(SplitConfig(val_size=0.15, test_size=0.2, random_state=11)).split(
+            ds
+        )
         evaluator = ModelEvaluator()
 
         baseline = MajorityClassPredictor().fit(split.train, split.val)
-        comp = LogisticRegressionPredictor(feature_mode="composition", l2_grid=(0.5, 2.0, 10.0)).fit(
-            split.train, split.val
-        )
+        comp = LogisticRegressionPredictor(
+            feature_mode="composition", l2_grid=(0.5, 2.0, 10.0)
+        ).fit(split.train, split.val)
         role = LogisticRegressionPredictor(feature_mode="role_aware", l2_grid=(0.5, 2.0, 10.0)).fit(
             split.train, split.val
         )
@@ -147,10 +156,14 @@ class TestModelsAndEvaluation(unittest.TestCase):
         ds = _make_synthetic_dataset(300)
         from lol_predictor.domain import DataQualityReport
 
-        report = DataQualityReport(source="synthetic", total_raw=300, valid_count=300, blue_win_rate=ds.blue_win_rate)
+        report = DataQualityReport(
+            source="synthetic", total_raw=300, valid_count=300, blue_win_rate=ds.blue_win_rate
+        )
         result = TrainingPipeline().run_on_dataset(ds, report)
         self.assertGreaterEqual(len(result.metrics), 3)
-        table = ModelEvaluator.format_comparison_table(result.metrics, baseline_name="Majority / Blue-Side Baseline")
+        table = ModelEvaluator.format_comparison_table(
+            result.metrics, baseline_name="Majority / Blue-Side Baseline"
+        )
         self.assertIn("LogLoss", table)
 
 

@@ -5,9 +5,9 @@ from __future__ import annotations
 import math
 import pickle
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Deque, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -15,7 +15,7 @@ _Q = math.log(10.0) / 400.0
 _G_SCALE = 3.0 * (_Q**2) / (math.pi**2)
 
 # League-tier initial rating priors (strictly static domain knowledge, zero leakage).
-LEAGUE_INITIAL_RATINGS: Dict[str, float] = {
+LEAGUE_INITIAL_RATINGS: dict[str, float] = {
     # Tier 1A (historically strongest major regions)
     "LCK": 1590.0,
     "LPL": 1590.0,
@@ -44,10 +44,10 @@ LEAGUE_INITIAL_RATINGS: Dict[str, float] = {
 }
 
 # Key synergistic duo pairs (role indices): Top+Jng, Mid+Jng, Bot+Sup
-_SYNERGY_PAIRS: Tuple[Tuple[int, int], ...] = ((0, 1), (1, 2), (3, 4))
+_SYNERGY_PAIRS: tuple[tuple[int, int], ...] = ((0, 1), (1, 2), (3, 4))
 
 
-def league_prior_rating(league: Optional[str], default: float = 1435.0) -> float:
+def league_prior_rating(league: str | None, default: float = 1435.0) -> float:
     if not league:
         return default
     return LEAGUE_INITIAL_RATINGS.get(league.strip(), default)
@@ -62,7 +62,7 @@ def _glicko_expected(r_a: float, r_b: float, rd_b: float, blue_bonus: float = 0.
     return 1.0 / (1.0 + 10.0 ** (-g * ((r_a + blue_bonus) - r_b) / 400.0))
 
 
-def _parse_day_ordinal(ts: Optional[str]) -> Optional[int]:
+def _parse_day_ordinal(ts: str | None) -> int | None:
     if not ts or len(ts) < 10:
         return None
     try:
@@ -99,7 +99,7 @@ class PreMatchEloTracker:
     guaranteeing zero target leakage across both random and temporal splits.
     """
 
-    FEATURE_NAMES: Tuple[str, ...] = (
+    FEATURE_NAMES: tuple[str, ...] = (
         "team_glicko_diff",
         "team_glicko_prob_logit",
         "team_rd_diff",
@@ -120,50 +120,58 @@ class PreMatchEloTracker:
         "duo_synergy_diff",
     )
 
-    def __init__(self, config: Optional[EloConfig] = None) -> None:
+    def __init__(self, config: EloConfig | None = None) -> None:
         self.config = config or EloConfig()
-        self._team_rating: Dict[str, Tuple[float, float]] = {}  # name -> (r, rd)
-        self._team_last_day: Dict[str, int] = {}
-        self._player_rating: Dict[str, Tuple[float, float]] = {}
-        self._player_last_day: Dict[str, int] = {}
-        self._team_games: Dict[str, int] = {}
+        self._team_rating: dict[str, tuple[float, float]] = {}  # name -> (r, rd)
+        self._team_last_day: dict[str, int] = {}
+        self._player_rating: dict[str, tuple[float, float]] = {}
+        self._player_last_day: dict[str, int] = {}
+        self._team_games: dict[str, int] = {}
 
-        self._team_recent_wr: Dict[str, Deque[int]] = {}
-        self._team_recent_gd15: Dict[str, Deque[float]] = {}
-        self._team_recent_xpd15: Dict[str, Deque[float]] = {}
-        self._team_recent_csd15: Dict[str, Deque[float]] = {}
-        self._team_recent_dpm: Dict[str, Deque[float]] = {}
-        self._team_recent_ft: Dict[str, Deque[float]] = {}
-        self._team_recent_fd: Dict[str, Deque[float]] = {}
+        self._team_recent_wr: dict[str, deque[int]] = {}
+        self._team_recent_gd15: dict[str, deque[float]] = {}
+        self._team_recent_xpd15: dict[str, deque[float]] = {}
+        self._team_recent_csd15: dict[str, deque[float]] = {}
+        self._team_recent_dpm: dict[str, deque[float]] = {}
+        self._team_recent_ft: dict[str, deque[float]] = {}
+        self._team_recent_fd: dict[str, deque[float]] = {}
 
         # (team_a, team_b) -> [games, a_wins] where team_a < team_b
-        self._h2h: Dict[Tuple[str, str], List[int]] = {}
+        self._h2h: dict[tuple[str, str], list[int]] = {}
         # Decayed counters: key -> [decayed_games, decayed_wins, last_day]
-        self._player_champ: Dict[Tuple[str, int], List[float]] = {}
-        self._lane_matchup: Dict[Tuple[int, int, int], List[float]] = {}
-        self._duo_synergy: Dict[Tuple[int, int, int, int], List[float]] = {}
+        self._player_champ: dict[tuple[str, int], list[float]] = {}
+        self._lane_matchup: dict[tuple[int, int, int], list[float]] = {}
+        self._duo_synergy: dict[tuple[int, int, int, int], list[float]] = {}
 
-        self._last_year: Optional[str] = None
+        self._last_year: str | None = None
         self._decay_rate = math.log(2.0) / self.config.counter_half_life_days
 
-    def _get_team_rating(self, team: str, league: Optional[str], day: Optional[int]) -> Tuple[float, float]:
+    def _get_team_rating(
+        self, team: str, league: str | None, day: int | None
+    ) -> tuple[float, float]:
         if team not in self._team_rating:
             return league_prior_rating(league, self.config.initial_rating), self.config.initial_rd
         r, rd = self._team_rating[team]
         if day is not None and team in self._team_last_day:
             idle = max(0, day - self._team_last_day[team])
             if idle > 0:
-                rd = min(self.config.max_rd, math.sqrt(rd**2 + (self.config.rd_growth_per_day**2) * idle))
+                rd = min(
+                    self.config.max_rd, math.sqrt(rd**2 + (self.config.rd_growth_per_day**2) * idle)
+                )
         return r, rd
 
-    def _get_player_rating(self, player: str, league: Optional[str], day: Optional[int]) -> Tuple[float, float]:
+    def _get_player_rating(
+        self, player: str, league: str | None, day: int | None
+    ) -> tuple[float, float]:
         if not player or player not in self._player_rating:
             return league_prior_rating(league, self.config.initial_rating), self.config.initial_rd
         r, rd = self._player_rating[player]
         if day is not None and player in self._player_last_day:
             idle = max(0, day - self._player_last_day[player])
             if idle > 0:
-                rd = min(self.config.max_rd, math.sqrt(rd**2 + (self.config.rd_growth_per_day**2) * idle))
+                rd = min(
+                    self.config.max_rd, math.sqrt(rd**2 + (self.config.rd_growth_per_day**2) * idle)
+                )
         return r, rd
 
     def _update_glicko(
@@ -174,7 +182,7 @@ class PreMatchEloTracker:
         opp_rd: float,
         score: float,
         blue_bonus: float = 0.0,
-    ) -> Tuple[float, float]:
+    ) -> tuple[float, float]:
         g = _glicko_g(opp_rd)
         expected = 1.0 / (1.0 + 10.0 ** (-g * ((r + blue_bonus) - opp_r) / 400.0))
         d_sq_inv = (_Q**2) * (g**2) * expected * (1.0 - expected)
@@ -184,7 +192,7 @@ class PreMatchEloTracker:
         new_rd = max(self.config.min_rd, min(self.config.max_rd, math.sqrt(new_rd_sq)))
         return new_r, new_rd
 
-    def _decayed_rate(self, stat: Optional[List[float]], day: Optional[int], prior: float) -> float:
+    def _decayed_rate(self, stat: list[float] | None, day: int | None, prior: float) -> float:
         if not stat:
             return 0.5
         g, w, last_day = stat
@@ -194,7 +202,7 @@ class PreMatchEloTracker:
             w *= factor
         return (w + 0.5 * prior) / (g + prior)
 
-    def _update_decayed(self, store: Dict, key: tuple, won: float, day: Optional[int]) -> None:
+    def _update_decayed(self, store: dict, key: tuple, won: float, day: int | None) -> None:
         cur_day = float(day) if day is not None else 0.0
         stat = store.get(key)
         if stat is None:
@@ -221,7 +229,7 @@ class PreMatchEloTracker:
 
     @staticmethod
     def _rolling_diff(
-        store: Dict[str, Deque[float]],
+        store: dict[str, deque[float]],
         bt: str,
         rt: str,
         scale: float = 1.0,
@@ -237,12 +245,12 @@ class PreMatchEloTracker:
         self,
         bt: str,
         rt: str,
-        league: Optional[str],
-        day: Optional[int],
+        league: str | None,
+        day: int | None,
         b_p_ids: Sequence[str],
         r_p_ids: Sequence[str],
-        b_champs: Optional[Sequence[int]],
-        r_champs: Optional[Sequence[int]],
+        b_champs: Sequence[int] | None,
+        r_champs: Sequence[int] | None,
     ) -> np.ndarray:
         cfg = self.config
         row = np.zeros(len(self.FEATURE_NAMES), dtype=np.float32)
@@ -296,8 +304,20 @@ class PreMatchEloTracker:
                 rc = int(r_champs[role])
                 if len(b_p_ids) == 5 and len(r_p_ids) == 5:
                     bp, rp = b_p_ids[role], r_p_ids[role]
-                    bm = self._decayed_rate(self._player_champ.get((bp, bc)), day, cfg.smoothing_prior) if bp else 0.5
-                    rm = self._decayed_rate(self._player_champ.get((rp, rc)), day, cfg.smoothing_prior) if rp else 0.5
+                    bm = (
+                        self._decayed_rate(
+                            self._player_champ.get((bp, bc)), day, cfg.smoothing_prior
+                        )
+                        if bp
+                        else 0.5
+                    )
+                    rm = (
+                        self._decayed_rate(
+                            self._player_champ.get((rp, rc)), day, cfg.smoothing_prior
+                        )
+                        if rp
+                        else 0.5
+                    )
                     mastery_sum += bm - rm
                 if bc != rc:
                     m_key = (role, bc, rc) if bc < rc else (role, rc, bc)
@@ -312,10 +332,9 @@ class PreMatchEloTracker:
             for r1, r2 in _SYNERGY_PAIRS:
                 b_key = (r1, r2, int(b_champs[r1]), int(b_champs[r2]))
                 r_key = (r1, r2, int(r_champs[r1]), int(r_champs[r2]))
-                syn_sum += (
-                    self._decayed_rate(self._duo_synergy.get(b_key), day, cfg.synergy_prior)
-                    - self._decayed_rate(self._duo_synergy.get(r_key), day, cfg.synergy_prior)
-                )
+                syn_sum += self._decayed_rate(
+                    self._duo_synergy.get(b_key), day, cfg.synergy_prior
+                ) - self._decayed_rate(self._duo_synergy.get(r_key), day, cfg.synergy_prior)
             row[17] = syn_sum / len(_SYNERGY_PAIRS)
 
         return row
@@ -326,8 +345,8 @@ class PreMatchEloTracker:
         red_team: str,
         blue_champs: Sequence[int],
         red_champs: Sequence[int],
-        league: Optional[str] = None,
-        match_date: Optional[str] = None,
+        league: str | None = None,
+        match_date: str | None = None,
         blue_players: Sequence[str] = (),
         red_players: Sequence[str] = (),
     ) -> np.ndarray:
@@ -344,7 +363,7 @@ class PreMatchEloTracker:
             red_champs,
         )[None, :]
 
-    def team_snapshot(self, team: str) -> Optional[Tuple[float, float, int]]:
+    def team_snapshot(self, team: str) -> tuple[float, float, int] | None:
         """Returns `(rating, rd, games_played)` for a known team, or None."""
         if team not in self._team_rating:
             return None
@@ -357,17 +376,17 @@ class PreMatchEloTracker:
         red_teams: Sequence[str],
         blue_wins: np.ndarray,
         timestamps: Sequence[str] | np.ndarray,
-        blue_players: Optional[Sequence[Sequence[str]]] = None,
-        red_players: Optional[Sequence[Sequence[str]]] = None,
-        blue_champs: Optional[np.ndarray] = None,
-        red_champs: Optional[np.ndarray] = None,
-        leagues: Optional[Sequence[Optional[str]]] = None,
-        blue_gd15: Optional[Sequence[Optional[float]]] = None,
-        blue_xpd15: Optional[Sequence[Optional[float]]] = None,
-        blue_csd15: Optional[Sequence[Optional[float]]] = None,
-        blue_dpm_diff: Optional[Sequence[Optional[float]]] = None,
-        blue_ft: Optional[Sequence[Optional[float]]] = None,
-        blue_fd: Optional[Sequence[Optional[float]]] = None,
+        blue_players: Sequence[Sequence[str]] | None = None,
+        red_players: Sequence[Sequence[str]] | None = None,
+        blue_champs: np.ndarray | None = None,
+        red_champs: np.ndarray | None = None,
+        leagues: Sequence[str | None] | None = None,
+        blue_gd15: Sequence[float | None] | None = None,
+        blue_xpd15: Sequence[float | None] | None = None,
+        blue_csd15: Sequence[float | None] | None = None,
+        blue_dpm_diff: Sequence[float | None] | None = None,
+        blue_ft: Sequence[float | None] | None = None,
+        blue_fd: Sequence[float | None] | None = None,
     ) -> np.ndarray:
         """Returns `(N, 18)` float32 strictly pre-match features aligned to input order."""
         n = len(blue_teams)
@@ -404,8 +423,12 @@ class PreMatchEloTracker:
             if bt and rt and bt != "Unknown" and rt != "Unknown":
                 b_r, b_rd = self._get_team_rating(bt, league, day)
                 r_r, r_rd = self._get_team_rating(rt, league, day)
-                new_b_r, new_b_rd = self._update_glicko(b_r, b_rd, r_r, r_rd, y_val, cfg.blue_rating_bonus)
-                new_r_r, new_r_rd = self._update_glicko(r_r, r_rd, b_r, b_rd, 1.0 - y_val, -cfg.blue_rating_bonus)
+                new_b_r, new_b_rd = self._update_glicko(
+                    b_r, b_rd, r_r, r_rd, y_val, cfg.blue_rating_bonus
+                )
+                new_r_r, new_r_rd = self._update_glicko(
+                    r_r, r_rd, b_r, b_rd, 1.0 - y_val, -cfg.blue_rating_bonus
+                )
                 self._team_rating[bt] = (new_b_r, new_b_rd)
                 self._team_rating[rt] = (new_r_r, new_r_rd)
                 if day is not None:
@@ -414,8 +437,12 @@ class PreMatchEloTracker:
 
                 self._team_games[bt] = self._team_games.get(bt, 0) + 1
                 self._team_games[rt] = self._team_games.get(rt, 0) + 1
-                self._team_recent_wr.setdefault(bt, deque(maxlen=cfg.rolling_wr_window)).append(y_int)
-                self._team_recent_wr.setdefault(rt, deque(maxlen=cfg.rolling_wr_window)).append(1 - y_int)
+                self._team_recent_wr.setdefault(bt, deque(maxlen=cfg.rolling_wr_window)).append(
+                    y_int
+                )
+                self._team_recent_wr.setdefault(rt, deque(maxlen=cfg.rolling_wr_window)).append(
+                    1 - y_int
+                )
 
                 for seq, store in (
                     (blue_gd15, self._team_recent_gd15),
@@ -450,14 +477,14 @@ class PreMatchEloTracker:
                 b_mean_rd = sum(x[1] for x in b_prs) / 5.0
                 r_mean_r = sum(x[0] for x in r_prs) / 5.0
                 r_mean_rd = sum(x[1] for x in r_prs) / 5.0
-                for p, (pr, prd) in zip(b_p, b_prs):
+                for p, (pr, prd) in zip(b_p, b_prs, strict=False):
                     if p:
                         self._player_rating[p] = self._update_glicko(
                             pr, prd, r_mean_r, r_mean_rd, y_val, cfg.blue_rating_bonus
                         )
                         if day is not None:
                             self._player_last_day[p] = day
-                for p, (pr, prd) in zip(r_p, r_prs):
+                for p, (pr, prd) in zip(r_p, r_prs, strict=False):
                     if p:
                         self._player_rating[p] = self._update_glicko(
                             pr, prd, b_mean_r, b_mean_rd, 1.0 - y_val, -cfg.blue_rating_bonus
@@ -473,7 +500,9 @@ class PreMatchEloTracker:
                         if b_p[role]:
                             self._update_decayed(self._player_champ, (b_p[role], bc), y_val, day)
                         if r_p[role]:
-                            self._update_decayed(self._player_champ, (r_p[role], rc), 1.0 - y_val, day)
+                            self._update_decayed(
+                                self._player_champ, (r_p[role], rc), 1.0 - y_val, day
+                            )
                     if bc != rc:
                         m_key = (role, bc, rc) if bc < rc else (role, rc, bc)
                         won_first = y_val if bc < rc else (1.0 - y_val)

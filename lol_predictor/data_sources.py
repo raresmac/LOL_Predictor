@@ -6,12 +6,13 @@ import html
 import logging
 import time
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
+from collections.abc import Callable, Mapping
+from typing import Any
 
 import requests
 
 from lol_predictor.config import FetchConfig
-from lol_predictor.domain import DataValidationError, MatchRecord, TEAM_SIZE
+from lol_predictor.domain import TEAM_SIZE, DataValidationError, MatchRecord
 
 logger = logging.getLogger(__name__)
 
@@ -24,21 +25,21 @@ class MatchDataSource(ABC):
     """Abstract interface for fetching champion metadata and competitive match records."""
 
     @abstractmethod
-    def fetch_champion_names(self) -> List[str]:
+    def fetch_champion_names(self) -> list[str]:
         """Returns the sorted list of canonical champion names."""
 
     @abstractmethod
     def fetch_matches(
         self,
         max_records: int,
-        patch: Optional[str] = None,
-        since_date: Optional[str] = None,
-        progress_callback: Optional[Callable[[int], None]] = None,
-    ) -> List[Dict[str, Any]]:
+        patch: str | None = None,
+        since_date: str | None = None,
+        progress_callback: Callable[[int], None] | None = None,
+    ) -> list[dict[str, Any]]:
         """Fetches raw match dictionaries with pagination and filtering."""
 
     @staticmethod
-    def parse_raw_match(record: Mapping[str, Any]) -> Tuple[Optional[MatchRecord], Optional[str]]:
+    def parse_raw_match(record: Mapping[str, Any]) -> tuple[MatchRecord | None, str | None]:
         """Parses a raw match dictionary into `(MatchRecord, None)` or `(None, reason)`."""
         return LeaguepediaCargoClient.parse_raw_match(record)
 
@@ -57,14 +58,13 @@ class LeaguepediaCargoClient(MatchDataSource):
     """
 
     SCOREBOARD_FIELDS = (
-        "Team1, Team2, Team1Picks, Team2Picks, Winner, "
-        "Patch, DateTime_UTC, Tournament"
+        "Team1, Team2, Team1Picks, Team2Picks, Winner, Patch, DateTime_UTC, Tournament"
     )
 
     def __init__(
         self,
-        config: Optional[FetchConfig] = None,
-        session: Optional[requests.Session] = None,
+        config: FetchConfig | None = None,
+        session: requests.Session | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
     ) -> None:
         self.config = config or FetchConfig()
@@ -94,8 +94,8 @@ class LeaguepediaCargoClient(MatchDataSource):
         order_by: str = "",
         limit: int = 500,
         offset: int = 0,
-    ) -> List[Dict[str, Any]]:
-        params: Dict[str, str] = {
+    ) -> list[dict[str, Any]]:
+        params: dict[str, str] = {
             "action": "cargoquery",
             "tables": tables,
             "fields": fields,
@@ -108,7 +108,7 @@ class LeaguepediaCargoClient(MatchDataSource):
         if order_by:
             params["order_by"] = order_by
 
-        last_error: Optional[Exception] = None
+        last_error: Exception | None = None
         for attempt in range(1, self.config.max_retries + 1):
             try:
                 response = self._session.get(
@@ -155,7 +155,7 @@ class LeaguepediaCargoClient(MatchDataSource):
             f"Cargo API query failed after {self.config.max_retries} attempts (offset={offset})."
         ) from last_error
 
-    def fetch_champion_names(self) -> List[str]:
+    def fetch_champion_names(self) -> list[str]:
         """Fetches all registered champions from the Leaguepedia Champions table."""
         rows = self._cargo_query(
             tables="Champions",
@@ -171,10 +171,10 @@ class LeaguepediaCargoClient(MatchDataSource):
     def fetch_matches(
         self,
         max_records: int,
-        patch: Optional[str] = None,
-        since_date: Optional[str] = None,
-        progress_callback: Optional[Callable[[int], None]] = None,
-    ) -> List[Dict[str, Any]]:
+        patch: str | None = None,
+        since_date: str | None = None,
+        progress_callback: Callable[[int], None] | None = None,
+    ) -> list[dict[str, Any]]:
         """
         Fetches competitive match records with complete picks and winners.
 
@@ -194,7 +194,7 @@ class LeaguepediaCargoClient(MatchDataSource):
             clauses.append(f"DateTime_UTC >= '{self.escape_cargo_string(since_date)}'")
         where_clause = " AND ".join(clauses)
 
-        all_games: List[Dict[str, Any]] = []
+        all_games: list[dict[str, Any]] = []
         offset = 0
         page_size = self.config.page_size
 
@@ -228,7 +228,7 @@ class LeaguepediaCargoClient(MatchDataSource):
         return all_games
 
     @staticmethod
-    def parse_raw_match(record: Mapping[str, Any]) -> Tuple[Optional[MatchRecord], Optional[str]]:
+    def parse_raw_match(record: Mapping[str, Any]) -> tuple[MatchRecord | None, str | None]:
         """
         Parses a raw Cargo ScoreboardGames row into a MatchRecord.
 
@@ -257,7 +257,9 @@ class LeaguepediaCargoClient(MatchDataSource):
                 team2_picks=t2_picks,
                 team1_win=team1_win,
                 patch=_clean_optional_str(record.get("Patch")),
-                played_at=_clean_optional_str(record.get("DateTime UTC") or record.get("DateTime_UTC")),
+                played_at=_clean_optional_str(
+                    record.get("DateTime UTC") or record.get("DateTime_UTC")
+                ),
                 team1_name=_clean_optional_str(record.get("Team1")),
                 team2_name=_clean_optional_str(record.get("Team2")),
                 tournament=_clean_optional_str(record.get("Tournament")),
@@ -268,7 +270,7 @@ class LeaguepediaCargoClient(MatchDataSource):
             return None, "invalid_record"
 
 
-def _clean_optional_str(value: Any) -> Optional[str]:
+def _clean_optional_str(value: Any) -> str | None:
     if value is None:
         return None
     text = str(value).strip()
