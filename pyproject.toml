@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lol-predictor"
+version = "2.0.0"
+description = "Object-oriented League of Legends competitive draft outcome predictor with leak-free evaluation and role-aware baselines."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "requests>=2.28",
+]
+
+[project.optional-dependencies]
+sklearn = ["scikit-learn>=1.3"]
+xgboost = ["xgboost>=2.0"]
+tensorflow = ["tensorflow>=2.15"]
+all = [
+    "scikit-learn>=1.3",
+    "xgboost>=2.0",
+    "tensorflow>=2.15",
+]
+dev = [
+    "pytest>=7.4",
+    "ruff>=0.4",
+]
+
+[project.scripts]
+lol-predictor = "lol_predictor.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["lol_predictor*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v"

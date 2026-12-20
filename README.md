@@ -1,102 +1,112 @@
 # League of Legends Match Predictor
 
-A machine learning pipeline and neural network architecture built with TensorFlow/Keras, Scikit-Learn, XGBoost, and mwrogue that predicts League of Legends competitive match outcomes based on champion team compositions.
+An object-oriented machine learning pipeline for predicting League of Legends competitive match outcomes from 5v5 champion drafts and strictly pre-match team/player strength signals, built on **Oracle's Elixir (2014–2026)** with **Glicko uncertainty ratings**, **league-tier priors**, **champion rework-era versioning**, **time-decayed counters/synergy**, **Factorization Machines**, and **leak-free chronological evaluation**.
 
 ---
 
-## Highlights and Features
+## Architecture
 
-- Object-Oriented Architecture: Modular design separating API querying, feature encoding, dataset storage, and neural network modeling.
-- Champion Embeddings: Learns 32-dimensional latent feature representations for each champion in the game, replacing ordinal integer multipliers.
-- Siamese Network Design: Utilizes a dual-input symmetric architecture (Team 1 vs Team 2) with shared embedding weights and composition difference layers.
-- XGBoost Benchmarking: Includes a Gradient Boosted Decision Tree classifier trained on sparse composition difference vectors for performance benchmarking.
-- Cargo API Data Ingestion: Live esports match data extraction via mwrogue (Leaguepedia Cargo API) with offline fallback support.
-
----
-
-## Project Architecture
-
-```
+```text
 LOL_Predictor/
-├── data_fetcher.py       # EsportsDataFetcher: Interfaces with Leaguepedia Cargo API
-├── preprocessor.py       # ChampionEncoder & MatchPreprocessor: Maps picks to ID sequences and difference vectors
-├── dataset_manager.py    # DatasetManager: Handles dataset building, saving & loading
-├── model.py              # SiameseEmbeddingPredictor & XGBoostPredictorModel architectures
-├── main.py               # Main CLI pipeline entry point
-└── requirements.txt      # Dependency specifications
+├── lol_predictor/
+│   ├── config.py          # Immutable dataclass configs (Fetch, Split, Training)
+│   ├── domain.py          # Role, Side, MatchRecord, MatchDataset, DataQualityReport, metrics
+│   ├── elo.py             # Leak-free PreMatchEloTracker (18 Glicko/objective/mastery/synergy features)
+│   ├── encoding.py        # ChampionEncoder (strict vocab, HTML unescape) & FeatureExtractor (CSR)
+│   ├── reworks.py         # ChampionReworkTracker (27 major VGUs/reworks), time weights & matchup shifts
+│   ├── oracles_elixir.py  # Streaming OraclesElixirLoader (2014–2026 CSVs -> v2 MatchDataset)
+│   ├── data_sources.py    # MatchDataSource ABC & LeaguepediaCargoClient (optional/fallback)
+│   ├── storage.py         # DatasetRepository ABC, v2 JSON repo & validated LegacyTextDatasetLoader
+│   ├── preprocessing.py   # DatasetPreprocessor (dedup, validation) & DatasetSplitter (stratified/temporal)
+│   ├── evaluation.py      # Accuracy, Log-Loss, Brier Score, ROC-AUC, ECE & comparison tables
+│   ├── pipeline.py        # TrainingPipeline & DatasetBuilderPipeline (DI orchestration)
+│   ├── cli.py             # argparse CLI (`train`, `predict`, `analyze`, `inspect`, `build-dataset`)
+│   └── models/
+│       ├── base.py        # BaseMatchPredictor ABC (fit, predict_proba, predict_match, save/load)
+│       ├── baselines.py   # MajorityClassPredictor & separately-regularized weighted L-BFGS-B LR
+│       ├── fm_model.py    # Pure NumPy/SciPy FactorizationMachinePredictor (synergy & counters)
+│       ├── sklearn_models.py # Optional MLPChampionPredictor (standardized pre-match + draft)
+│       ├── xgboost_model.py  # Optional XGBoostPredictor (pre-match, draft, or combined + early stopping)
+│       ├── ensemble.py       # Validation-tuned convex log-loss EnsemblePredictor
+│       └── siamese_nn.py     # Optional SiameseEmbeddingPredictor (TensorFlow/Keras)
+├── data/                  # Oracle's Elixir CSVs (gitignored)
+├── tests/                 # unittest suite (29 tests)
+├── main.py                # Thin CLI wrapper -> lol_predictor.cli.train_main()
+├── build_dataset.py       # Thin CLI wrapper -> lol_predictor.cli.build_dataset_main()
+├── pyproject.toml         # Package metadata, optional extras, ruff & pytest config
+└── requirements.txt       # Core runtime dependencies
 ```
 
 ---
 
-## Getting Started
+## 18 Strictly Pre-Match Features (`lol_predictor/elo.py`)
 
-### Setup & Installation
+Every feature is emitted **chronologically before** updating any rating or counter (zero target leakage):
 
-1. Create a Python virtual environment:
+- **Team Glicko**: `team_glicko_diff`, `team_glicko_prob_logit`, `team_rd_diff` (with inactivity RD growth, soft season reset, and static league-tier initial priors for LCK/LPL/LEC/LCS/LCP/ERLs)
+- **Player Glicko**: `player_glicko_mean_diff`, `player_glicko_min_diff` (weakest link), `player_glicko_max_diff` (star player)
+- **Rolling Form & Early-Game / Objective Strength**: `team_recent_wr_diff`, `team_recent_gd15_diff`, `team_recent_xpd15_diff`, `team_recent_csd15_diff`, `team_recent_dpm_diff`, `team_recent_ft_diff`, `team_recent_fd_diff`
+- **Context & History**: `team_exp_diff` (`log1p` games), `h2h_wr_diff`
+- **Time-Decayed & Rework-Aware Draft Context**: `player_champ_wr_diff`, `lane_counter_diff`, `duo_synergy_diff` (`Top+Jng`, `Mid+Jng`, `Bot+Sup`)
 
-```bash
-python -m venv .venv
-```
+---
 
-2. Activate the virtual environment:
+## Usage
 
-- On Windows (PowerShell):
+### Train, benchmark & save live prediction state
+
 ```powershell
-.\.venv\Scripts\Activate.ps1
+python main.py train data/ --temporal --half-life-days 1095 --save-model models/best.pkl
 ```
 
-- On Windows (CMD):
-```cmd
-.\.venv\Scripts\activate.bat
+Saves both `models/best.pkl` and `models/best.pkl.state.pkl` (latest Glicko ratings, player mastery, decayed counters, and champion encoder).
+
+### Predict an upcoming 5v5 match
+
+```powershell
+python main.py predict --model models/best.pkl `
+  --blue-team "T1" --red-team "Gen.G" `
+  --blue-picks "Aatrox,Lee Sin,Azir,Varus,Nautilus" `
+  --red-picks "K'Sante,Vi,Orianna,Jinx,Thresh" `
+  --league LCK --date 2026-12-20
 ```
 
-3. Install project dependencies:
+### Analyze champion reworks, matchup shifts & strongest picks
 
-```bash
-pip install -r requirements.txt
+```powershell
+python main.py analyze data/
 ```
 
-### Running the Predictor & Benchmark
+### Inspect any dataset
 
-To train and evaluate both the Siamese Embedding Neural Network and the XGBoost Benchmark model on an existing dataset (e.g. `bot.txt`):
-
-```bash
-python main.py bot.txt
-```
-
-### Building an Expanded Live Dataset
-
-To download new match records directly from the live Leaguepedia Cargo API:
-
-```bash
-python build_dataset.py 20000
-```
-
-This will fetch the latest 20,000 competitive games and save them to `data/expanded_dataset.json`.
-
-Then train on the new expanded dataset:
-
-```bash
-python main.py data/expanded_dataset.json
+```powershell
+python main.py inspect data/
+python main.py inspect withRole.txt
 ```
 
 ---
 
-## Model Architecture Details
+## Verified Benchmark (`data/`, 2014–2026, `--temporal --half-life-days 1095`)
+`109,890` valid matches (`train=76,922` | `val=16,484` | `test=16,484`, 199 rework-era tokens, 18 pre-match features)
 
-### 1. Siamese Embedding Neural Network
-- Champion Embeddings: Embedding(num_champions, 32)
-- Team Representation: GlobalAveragePooling1D across 5 champion slots per team
-- Symmetry Layer: Subtract([Vector_Team1, Vector_Team2])
-- Classification Head: Dense(128, ReLU) -> Dropout(0.2) -> Dense(64, ReLU) -> Dropout(0.2) -> Dense(1, Sigmoid)
-- Optimizer: Adam (learning rate = 0.001)
+| Model | Accuracy | LogLoss | Brier | ROC-AUC | ECE | Δ LogLoss |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Ensemble (Val-Tuned Blend)** | 64.86% | **0.6179** | **0.2150** | **0.7110** | 0.0102 | **-0.0731** |
+| **XGBoost (role_aware) + Pre-Match** | **65.06%** | 0.6184 | 0.2152 | 0.7106 | 0.0134 | -0.0726 |
+| Logistic Regression (Role-Aware) + Pre-Match | 64.91% | 0.6186 | 0.2153 | 0.7103 | 0.0103 | -0.0724 |
+| XGBoost (Pre-Match Only) | 64.64% | 0.6193 | 0.2157 | 0.7084 | 0.0111 | -0.0717 |
+| Factorization Machine (role_aware) + Pre-Match | 64.75% | 0.6219 | 0.2166 | 0.7072 | 0.0198 | -0.0691 |
+| Sklearn MLP (role_aware) + Pre-Match | 64.64% | 0.6268 | 0.2185 | 0.7032 | 0.0267 | -0.0642 |
+| Logistic Regression (Role-Aware) | 54.04% | 0.6900 | 0.2484 | 0.5411 | 0.0144 | -0.0010 |
+| Logistic Regression (Composition) | 53.51% | 0.6901 | 0.2485 | 0.5387 | 0.0180 | -0.0009 |
+| Majority / Blue-Side Baseline | 53.33% | 0.6910 | 0.2489 | 0.5000 | **0.0035** | +0.0000 |
 
-### 2. XGBoost Benchmark Classifier
-- Feature Matrix: Sparse difference vector (+1 for Team 1 picks, -1 for Team 2 picks)
-- Estimators: 200 trees, max depth = 4, learning rate = 0.05
+Ensemble weights (optimized strictly on `val`): `Factorization Machine + Pre-Match: 0.369`, `Logistic Regression + Pre-Match: 0.336`, `XGBoost (Pre-Match Only): 0.267`, `XGBoost (role_aware) + Pre-Match: 0.028`.
 
 ---
 
-## License
+## Running Tests
 
-This project is open-source and available under the MIT License.
+```powershell
+python -m unittest discover -s tests -v
+```
